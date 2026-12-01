@@ -34,11 +34,11 @@ Widget pill(String text) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
-      color: color.withOpacity(0.15),
+      color: color.withValues(alpha: 0.15),
       borderRadius: BorderRadius.circular(20),
     ),
     child: Text(cap(text),
-        style: TextStyle(
-            color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+        style:
+            TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
   );
 }

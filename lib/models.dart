@@ -3,6 +3,7 @@ double _d(dynamic v) => (v as num).toDouble();
 class Customer {
   final String id, name, channel;
   final String? phone, address;
+
   Customer({
     required this.id,
     required this.name,
@@ -10,6 +11,7 @@ class Customer {
     this.phone,
     this.address,
   });
+
   factory Customer.fromMap(Map<String, dynamic> m) => Customer(
         id: m['id'],
         name: m['name'],
@@ -23,12 +25,14 @@ class Product {
   final String id, name;
   final double price;
   final int stock;
+
   Product({
     required this.id,
     required this.name,
     required this.price,
     required this.stock,
   });
+
   factory Product.fromMap(Map<String, dynamic> m) => Product(
         id: m['id'],
         name: m['name'],
@@ -38,13 +42,26 @@ class Product {
 }
 
 class OrderItem {
+  final String? productId;
   final String productName;
   final double unitPrice;
   final int quantity;
-  OrderItem(this.productName, this.unitPrice, this.quantity);
+
+  OrderItem(
+    this.productName,
+    this.unitPrice,
+    this.quantity, {
+    this.productId,
+  });
+
   double get subtotal => unitPrice * quantity;
-  factory OrderItem.fromMap(Map<String, dynamic> m) =>
-      OrderItem(m['product_name'], _d(m['unit_price']), m['quantity'] as int);
+
+  factory OrderItem.fromMap(Map<String, dynamic> m) => OrderItem(
+        m['product_name'],
+        _d(m['unit_price']),
+        m['quantity'] as int,
+        productId: m['product_id']?.toString(),
+      );
 }
 
 class Order {
@@ -74,6 +91,7 @@ class Order {
 
   factory Order.fromMap(Map<String, dynamic> m) {
     final c = (m['customers'] as Map?) ?? {};
+
     return Order(
       id: m['id'],
       customerId: m['customer_id'],

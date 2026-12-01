@@ -6,7 +6,12 @@ import 'screens/home_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+
+  await Supabase.initialize(
+    url: supabaseUrl,
+    publishableKey: supabaseAnonKey,
+  );
+
   runApp(const OrderFlowApp());
 }
 
@@ -26,6 +31,7 @@ class OrderFlowApp extends StatelessWidget {
         stream: Supabase.instance.client.auth.onAuthStateChange,
         builder: (context, _) {
           final session = Supabase.instance.client.auth.currentSession;
+
           return session == null ? const AuthScreen() : const HomeShell();
         },
       ),
