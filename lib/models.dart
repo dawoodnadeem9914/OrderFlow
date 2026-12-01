@@ -1,0 +1,94 @@
+double _d(dynamic v) => (v as num).toDouble();
+
+class Customer {
+  final String id, name, channel;
+  final String? phone, address;
+  Customer({
+    required this.id,
+    required this.name,
+    required this.channel,
+    this.phone,
+    this.address,
+  });
+  factory Customer.fromMap(Map<String, dynamic> m) => Customer(
+        id: m['id'],
+        name: m['name'],
+        channel: m['channel'] ?? 'Other',
+        phone: m['phone'],
+        address: m['address'],
+      );
+}
+
+class Product {
+  final String id, name;
+  final double price;
+  final int stock;
+  Product({
+    required this.id,
+    required this.name,
+    required this.price,
+    required this.stock,
+  });
+  factory Product.fromMap(Map<String, dynamic> m) => Product(
+        id: m['id'],
+        name: m['name'],
+        price: _d(m['price']),
+        stock: m['stock'] as int,
+      );
+}
+
+class OrderItem {
+  final String productName;
+  final double unitPrice;
+  final int quantity;
+  OrderItem(this.productName, this.unitPrice, this.quantity);
+  double get subtotal => unitPrice * quantity;
+  factory OrderItem.fromMap(Map<String, dynamic> m) =>
+      OrderItem(m['product_name'], _d(m['unit_price']), m['quantity'] as int);
+}
+
+class Order {
+  final String id, customerId, customerName;
+  final String status, paymentStatus, paymentMethod;
+  final String? customerPhone, customerAddress, notes;
+  final double total;
+  final DateTime createdAt;
+  final List<OrderItem> items;
+
+  Order({
+    required this.id,
+    required this.customerId,
+    required this.customerName,
+    required this.status,
+    required this.paymentStatus,
+    required this.paymentMethod,
+    required this.total,
+    required this.createdAt,
+    required this.items,
+    this.customerPhone,
+    this.customerAddress,
+    this.notes,
+  });
+
+  String get invoiceNo => 'INV-${id.substring(0, 8).toUpperCase()}';
+
+  factory Order.fromMap(Map<String, dynamic> m) {
+    final c = (m['customers'] as Map?) ?? {};
+    return Order(
+      id: m['id'],
+      customerId: m['customer_id'],
+      customerName: c['name'] ?? 'Unknown',
+      customerPhone: c['phone'],
+      customerAddress: c['address'],
+      status: m['status'],
+      paymentStatus: m['payment_status'],
+      paymentMethod: m['payment_method'],
+      notes: m['notes'],
+      total: _d(m['total']),
+      createdAt: DateTime.parse(m['created_at']).toLocal(),
+      items: ((m['order_items'] as List?) ?? [])
+          .map((e) => OrderItem.fromMap(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}

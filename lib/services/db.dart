@@ -1,0 +1,98 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models.dart';
+
+/// All Supabase access lives here (CRUD for customers, products, orders).
+class Db {
+  static SupabaseClient get _c => Supabase.instance.client;
+
+  // ---- Customers ----
+  static Future<List<Customer>> customers() async {
+    final r = await _c.from('customers').select().order('name');
+    return r.map<Customer>((e) => Customer.fromMap(e)).toList();
+  }
+
+  static Future<void> saveCustomer({
+    String? id,
+    required String name,
+    String? phone,
+    String? address,
+    required String channel,
+  }) async {
+    final data = {
+      'name': name,
+      'phone': phone,
+      'address': address,
+      'channel': channel,
+    };
+    if (id == null) {
+      await _c.from('customers').insert(data);
+    } else {
+      await _c.from('customers').update(data).eq('id', id);
+    }
+  }
+
+  static Future<void> deleteCustomer(String id) =>
+      _c.from('customers').delete().eq('id', id);
+
+  // ---- Products ----
+  static Future<List<Product>> products() async {
+    final r = await _c.from('products').select().order('name');
+    return r.map<Product>((e) => Product.fromMap(e)).toList();
+  }
+
+  static Future<void> saveProduct({
+    String? id,
+    required String name,
+    required double price,
+    required int stock,
+  }) async {
+    final data = {'name': name, 'price': price, 'stock': stock};
+    if (id == null) {
+      await _c.from('products').insert(data);
+    } else {
+      await _c.from('products').update(data).eq('id', id);
+    }
+  }
+
+  static Future<void> deleteProduct(String id) =>
+      _c.from('products').delete().eq('id', id);
+
+  // ---- Orders ----
+  static Future<List<Order>> orders({String? customerId}) async {
+    var q = _c
+        .from('orders')
+        .select('*, customers(name, phone, address), order_items(*)');
+    if (customerId != null) q = q.eq('customer_id', customerId);
+    final r = await q.order('created_at', ascending: false);
+    return r.map<Order>((e) => Order.fromMap(e)).toList();
+  }
+
+  static Future<void> createOrder({
+    required String customerId,
+    required String method,
+    required String payment,
+    String? notes,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    await _c.rpc('create_order', params: {
+      'p_customer_id': customerId,
+      'p_payment_method': method,
+      'p_payment_status': payment,
+      'p_notes': notes,
+      'p_items': items,
+    });
+  }
+
+  static Future<void> updateOrder(String id,
+      {String? status, String? paymentStatus}) async {
+    final data = <String, dynamic>{};
+    if (status != null) data['status'] = status;
+    if (paymentStatus != null) data['payment_status'] = paymentStatus;
+    await _c.from('orders').update(data).eq('id', id);
+  }
+
+  static Future<void> deleteOrder(String id) =>
+      _c.from('orders').delete().eq('id', id);
+
+  static Future<void> signOut() => _c.auth.signOut();
+}
