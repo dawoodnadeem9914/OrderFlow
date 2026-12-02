@@ -65,6 +65,44 @@ class Db {
   static Future<void> deleteProduct(String id) =>
       _c.from('products').delete().eq('id', id);
 
+  // ---- Stock movements ----
+
+  /// Read the signed-in user's stock movement history.
+  static Future<List<Map<String, dynamic>>> stockMovements({
+    String? productId,
+  }) async {
+    var query = _c.from('stock_movements').select();
+
+    if (productId != null) {
+      query = query.eq('product_id', productId);
+    }
+
+    final rows = await query.order('created_at', ascending: false);
+
+    return rows
+        .map<Map<String, dynamic>>(
+          (row) => Map<String, dynamic>.from(row),
+        )
+        .toList();
+  }
+
+  /// Adjust stock through the secure database function.
+  static Future<int> adjustProductStock({
+    required String productId,
+    required int quantity,
+    required String direction,
+    required String reason,
+  }) async {
+    final result = await _c.rpc('adjust_product_stock', params: {
+      'p_product_id': productId,
+      'p_quantity': quantity,
+      'p_direction': direction,
+      'p_reason': reason,
+    });
+
+    return (result as num).toInt();
+  }
+
   // ---- Orders ----
 
   static Future<List<Order>> orders({String? customerId}) async {
@@ -138,6 +176,17 @@ class Db {
     if (data.isEmpty) return;
 
     await _c.from('orders').update(data).eq('id', id);
+  }
+
+  /// Cancel an order and restore its stock through Supabase.
+  /// The order and its invoice remain in the database.
+  static Future<void> cancelOrder(String id) async {
+    await _c.rpc(
+      'cancel_order',
+      params: {
+        'p_order_id': id,
+      },
+    );
   }
 
   /// Delete an order.

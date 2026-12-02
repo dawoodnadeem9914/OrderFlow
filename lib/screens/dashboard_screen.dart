@@ -64,107 +64,117 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _background,
-      body: FutureBuilder<(List<Order>, List<Product>)>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-              child: CircularProgressIndicator(color: _teal),
-            );
-          }
-
-          if (snapshot.hasError) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.cloud_off_outlined, size: 45, color: _muted),
-                  const SizedBox(height: 12),
-                  const Text('Unable to load dashboard'),
-                  const SizedBox(height: 12),
-                  ElevatedButton(
-                    onPressed: _refresh,
-                    child: const Text('Try again'),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          final (orders, products) = snapshot.data!;
-
-          final now = DateTime.now();
-
-          final monthOrders = orders
-              .where((o) =>
-                  o.createdAt.year == now.year &&
-                  o.createdAt.month == now.month)
-              .toList();
-
-          final monthSales =
-              monthOrders.fold<double>(0, (sum, o) => sum + o.total);
-
-          final totalSales = orders.fold<double>(0, (sum, o) => sum + o.total);
-
-          final pendingOrders = orders
-              .where((o) => o.status == 'pending' || o.status == 'processing')
-              .toList();
-
-          final unpaidOrders =
-              orders.where((o) => o.paymentStatus != 'paid').toList();
-
-          final outstanding =
-              unpaidOrders.fold<double>(0, (sum, o) => sum + o.total);
-
-          final quantity = <String, int>{};
-
-          for (final order in orders) {
-            for (final item in order.items) {
-              quantity[item.productName] =
-                  (quantity[item.productName] ?? 0) + item.quantity;
+      body: SafeArea(
+        top: Theme.of(context).platform == TargetPlatform.android,
+        child: FutureBuilder<(List<Order>, List<Product>)>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                child: CircularProgressIndicator(color: _teal),
+              );
             }
-          }
 
-          final topProducts = quantity.entries.toList()
-            ..sort((a, b) => b.value.compareTo(a.value));
-
-          final lowStock = products.where((p) => p.stock <= 5).toList()
-            ..sort((a, b) => a.stock.compareTo(b.stock));
-
-          final recentOrders = [...orders]
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-
-          final dailySales = List<double>.generate(7, (index) {
-            final day = DateTime(now.year, now.month, now.day)
-                .subtract(Duration(days: 6 - index));
-
-            return orders
-                .where((o) =>
-                    o.createdAt.year == day.year &&
-                    o.createdAt.month == day.month &&
-                    o.createdAt.day == day.day)
-                .fold<double>(0, (sum, o) => sum + o.total);
-          });
-
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 1050;
-              final medium = constraints.maxWidth >= 650;
-
-              return ListView(
-                padding: EdgeInsets.fromLTRB(
-                  wide ? 36 : 20,
-                  28,
-                  wide ? 36 : 20,
-                  110,
+            if (snapshot.hasError) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cloud_off_outlined,
+                        size: 45, color: _muted),
+                    const SizedBox(height: 12),
+                    const Text('Unable to load dashboard'),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: _refresh,
+                      child: const Text('Try again'),
+                    ),
+                  ],
                 ),
-                children: [
-                  // HEADER
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
+              );
+            }
+
+            final (orders, products) = snapshot.data!;
+
+            // Keep every order visible in history, but exclude cancelled
+            // orders from all sales and product-performance calculations.
+            final salesOrders = orders
+                .where((o) => o.status.toLowerCase() != 'cancelled')
+                .toList();
+
+            final now = DateTime.now();
+
+            final monthOrders = salesOrders
+                .where((o) =>
+                    o.createdAt.year == now.year &&
+                    o.createdAt.month == now.month)
+                .toList();
+
+            final monthSales =
+                monthOrders.fold<double>(0, (sum, o) => sum + o.total);
+
+            final totalSales =
+                salesOrders.fold<double>(0, (sum, o) => sum + o.total);
+
+            final pendingOrders = orders
+                .where((o) => o.status == 'pending' || o.status == 'processing')
+                .toList();
+
+            final unpaidOrders =
+                salesOrders.where((o) => o.paymentStatus != 'paid').toList();
+
+            final outstanding =
+                unpaidOrders.fold<double>(0, (sum, o) => sum + o.total);
+
+            final quantity = <String, int>{};
+
+            for (final order in salesOrders) {
+              for (final item in order.items) {
+                quantity[item.productName] =
+                    (quantity[item.productName] ?? 0) + item.quantity;
+              }
+            }
+
+            final topProducts = quantity.entries.toList()
+              ..sort((a, b) => b.value.compareTo(a.value));
+
+            final lowStock = products.where((p) => p.stock <= 5).toList()
+              ..sort((a, b) => a.stock.compareTo(b.stock));
+
+            final recentOrders = [...orders]
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+            final dailySales = List<double>.generate(7, (index) {
+              final day = DateTime(now.year, now.month, now.day)
+                  .subtract(Duration(days: 6 - index));
+
+              return salesOrders
+                  .where((o) =>
+                      o.createdAt.year == day.year &&
+                      o.createdAt.month == day.month &&
+                      o.createdAt.day == day.day)
+                  .fold<double>(0, (sum, o) => sum + o.total);
+            });
+
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 1050;
+                final medium = constraints.maxWidth >= 650;
+
+                return ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    wide ? 36 : 20,
+                    28,
+                    wide ? 36 : 20,
+                    110,
+                  ),
+                  children: [
+                    // HEADER
+                    LayoutBuilder(
+                      builder: (context, headerConstraints) {
+                        final compact = headerConstraints.maxWidth < 460;
+
+                        final heading = Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
@@ -179,9 +189,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             const SizedBox(height: 9),
                             Text(
                               '$_greeting!',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: _navy,
-                                fontSize: 29,
+                                fontSize: compact ? 25 : 29,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.8,
                               ),
@@ -195,488 +205,517 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ),
                           ],
-                        ),
-                      ),
-                      _HeaderButton(
-                        icon: Icons.refresh_rounded,
-                        onTap: _refresh,
-                        tooltip: 'Refresh',
-                      ),
-                      const SizedBox(width: 10),
-                      _HeaderButton(
-                        icon: Icons.logout_rounded,
-                        onTap: () => Db.signOut(),
-                        tooltip: 'Log out',
-                      ),
-                    ],
-                  ),
+                        );
 
-                  const SizedBox(height: 32),
-
-                  // SECTION TITLE
-                  const _SectionHeading(
-                    title: 'Business overview',
-                    subtitle: 'Monitor your business performance at a glance.',
-                  ),
-
-                  const SizedBox(height: 17),
-
-                  // STATISTICS
-                  _ResponsiveGrid(
-                    columns: wide ? 4 : (medium ? 2 : 1),
-                    children: [
-                      _StatCard(
-                        title: 'Revenue this month',
-                        value: money.format(monthSales),
-                        subtitle: '${monthOrders.length} orders this month',
-                        icon: Icons.trending_up_rounded,
-                        color: const Color(0xFF0F9D8A),
-                        background: const Color(0xFFE6F6F2),
-                      ),
-                      _StatCard(
-                        title: 'Total revenue',
-                        value: money.format(totalSales),
-                        subtitle: 'All-time sales',
-                        icon: Icons.account_balance_wallet_rounded,
-                        color: const Color(0xFF5865D8),
-                        background: const Color(0xFFEEF0FF),
-                      ),
-                      _StatCard(
-                        title: 'Orders to fulfil',
-                        value: '${pendingOrders.length}',
-                        subtitle: 'Pending or processing',
-                        icon: Icons.local_shipping_rounded,
-                        color: const Color(0xFFE69A36),
-                        background: const Color(0xFFFFF5E7),
-                      ),
-                      _StatCard(
-                        title: 'Outstanding payments',
-                        value: money.format(outstanding),
-                        subtitle:
-                            '${unpaidOrders.length} unpaid or partial orders',
-                        icon: Icons.payments_rounded,
-                        color: const Color(0xFFE16D80),
-                        background: const Color(0xFFFFEEF1),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 34),
-
-                  const _SectionHeading(
-                    title: 'Sales performance',
-                    subtitle: 'Understand how your business is performing.',
-                  ),
-
-                  const SizedBox(height: 17),
-
-                  // SALES CHART
-                  _Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
+                        final actions = Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Expanded(
-                              child: Text(
-                                'Revenue overview',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: _navy,
+                            _HeaderButton(
+                              icon: Icons.refresh_rounded,
+                              onTap: _refresh,
+                              tooltip: 'Refresh',
+                            ),
+                            const SizedBox(width: 10),
+                            _HeaderButton(
+                              icon: Icons.logout_rounded,
+                              onTap: () => Db.signOut(),
+                              tooltip: 'Log out',
+                            ),
+                          ],
+                        );
+
+                        if (compact) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              heading,
+                              const SizedBox(height: 16),
+                              actions,
+                            ],
+                          );
+                        }
+
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(child: heading),
+                            actions,
+                          ],
+                        );
+                      },
+                    ),
+
+                    const SizedBox(height: 32),
+
+                    // SECTION TITLE
+                    const _SectionHeading(
+                      title: 'Business overview',
+                      subtitle:
+                          'Monitor your business performance at a glance.',
+                    ),
+
+                    const SizedBox(height: 17),
+
+                    // STATISTICS
+                    _ResponsiveGrid(
+                      columns: wide ? 4 : (medium ? 2 : 1),
+                      children: [
+                        _StatCard(
+                          title: 'Revenue this month',
+                          value: money.format(monthSales),
+                          subtitle: '${monthOrders.length} orders this month',
+                          icon: Icons.trending_up_rounded,
+                          color: const Color(0xFF0F9D8A),
+                          background: const Color(0xFFE6F6F2),
+                        ),
+                        _StatCard(
+                          title: 'Total revenue',
+                          value: money.format(totalSales),
+                          subtitle: 'All-time sales',
+                          icon: Icons.account_balance_wallet_rounded,
+                          color: const Color(0xFF5865D8),
+                          background: const Color(0xFFEEF0FF),
+                        ),
+                        _StatCard(
+                          title: 'Orders to fulfil',
+                          value: '${pendingOrders.length}',
+                          subtitle: 'Pending or processing',
+                          icon: Icons.local_shipping_rounded,
+                          color: const Color(0xFFE69A36),
+                          background: const Color(0xFFFFF5E7),
+                        ),
+                        _StatCard(
+                          title: 'Unpaid/partial order value',
+                          value: money.format(outstanding),
+                          subtitle:
+                              'Full value of ${unpaidOrders.length} unpaid or partial orders',
+                          icon: Icons.payments_rounded,
+                          color: const Color(0xFFE16D80),
+                          background: const Color(0xFFFFEEF1),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 34),
+
+                    const _SectionHeading(
+                      title: 'Sales performance',
+                      subtitle: 'Understand how your business is performing.',
+                    ),
+
+                    const SizedBox(height: 17),
+
+                    // SALES CHART
+                    _Panel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Revenue overview',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: _navy,
+                                  ),
                                 ),
                               ),
-                            ),
-                            _Tag(
-                              label: 'Last 7 days',
-                              color: _teal,
-                              background: Color(0xFFE6F6F2),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 7),
-                        const Text(
-                          'Daily revenue generated from your orders',
-                          style: TextStyle(
-                            color: _muted,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 25),
-                        SizedBox(
-                          height: 190,
-                          width: double.infinity,
-                          child: _SalesChart(values: dailySales),
-                        ),
-                        const SizedBox(height: 15),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(7, (i) {
-                            final date = now.subtract(
-                              Duration(days: 6 - i),
-                            );
-                            const days = [
-                              'Mon',
-                              'Tue',
-                              'Wed',
-                              'Thu',
-                              'Fri',
-                              'Sat',
-                              'Sun'
-                            ];
-                            return Text(
-                              days[date.weekday - 1],
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: _muted,
+                              _Tag(
+                                label: 'Last 7 days',
+                                color: _teal,
+                                background: Color(0xFFE6F6F2),
                               ),
-                            );
-                          }),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // REVENUE SUMMARY
-                  _Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Revenue summary',
-                          style: TextStyle(
-                            color: _navy,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 22),
-                        _ResponsiveGrid(
-                          columns: wide ? 4 : (medium ? 2 : 1),
-                          children: [
-                            _SummaryItem(
-                              icon: Icons.calendar_month_rounded,
-                              label: 'Monthly revenue',
-                              value: money.format(monthSales),
+                          const SizedBox(height: 7),
+                          const Text(
+                            'Daily revenue generated from your orders',
+                            style: TextStyle(
+                              color: _muted,
+                              fontSize: 12,
                             ),
-                            _SummaryItem(
-                              icon: Icons.account_balance_rounded,
-                              label: 'Total revenue',
-                              value: money.format(totalSales),
-                            ),
-                            _SummaryItem(
-                              icon: Icons.shopping_bag_outlined,
-                              label: 'Monthly orders',
-                              value: '${monthOrders.length}',
-                            ),
-                            _SummaryItem(
-                              icon: Icons.receipt_long_rounded,
-                              label: 'Total orders',
-                              value: '${orders.length}',
-                            ),
-                          ],
-                        ),
-                      ],
+                          ),
+                          const SizedBox(height: 25),
+                          SizedBox(
+                            height: 190,
+                            width: double.infinity,
+                            child: _SalesChart(values: dailySales),
+                          ),
+                          const SizedBox(height: 15),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: List.generate(7, (i) {
+                              final date = now.subtract(
+                                Duration(days: 6 - i),
+                              );
+                              const days = [
+                                'Mon',
+                                'Tue',
+                                'Wed',
+                                'Thu',
+                                'Fri',
+                                'Sat',
+                                'Sun'
+                              ];
+                              return Text(
+                                days[date.weekday - 1],
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: _muted,
+                                ),
+                              );
+                            }),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
 
-                  const SizedBox(height: 20),
+                    const SizedBox(height: 20),
 
-                  // PRODUCTS AND INVENTORY
-                  _ResponsiveGrid(
-                    columns: wide ? 2 : 1,
-                    children: [
-                      _Panel(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const _PanelTitle(
-                              icon: Icons.workspace_premium_rounded,
-                              title: 'Top selling products',
-                              subtitle: 'Products ranked by units sold',
+                    // REVENUE SUMMARY
+                    _Panel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Revenue summary',
+                            style: TextStyle(
+                              color: _navy,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
                             ),
-                            const SizedBox(height: 23),
-                            if (topProducts.isEmpty)
-                              const _EmptyState(
+                          ),
+                          const SizedBox(height: 22),
+                          _ResponsiveGrid(
+                            columns: wide ? 4 : (medium ? 2 : 1),
+                            children: [
+                              _SummaryItem(
+                                icon: Icons.calendar_month_rounded,
+                                label: 'Monthly revenue',
+                                value: money.format(monthSales),
+                              ),
+                              _SummaryItem(
+                                icon: Icons.account_balance_rounded,
+                                label: 'Total revenue',
+                                value: money.format(totalSales),
+                              ),
+                              _SummaryItem(
                                 icon: Icons.shopping_bag_outlined,
-                                title: 'No sales yet',
-                                subtitle:
-                                    'Your best-selling products will appear here.',
-                              )
-                            else
-                              ...topProducts
-                                  .take(5)
-                                  .toList()
-                                  .asMap()
-                                  .entries
-                                  .map(
-                                (entry) {
-                                  final item = entry.value;
-                                  final maximum = topProducts.first.value;
-                                  final progress =
-                                      maximum == 0 ? 0.0 : item.value / maximum;
-
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 19),
-                                    child: Column(
-                                      children: [
-                                        Row(
-                                          children: [
-                                            _Rank(number: entry.key + 1),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Text(
-                                                item.key,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 13,
-                                                  color: _navy,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                            Text(
-                                              '${item.value} sold',
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                color: _muted,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 9),
-                                        Padding(
-                                          padding:
-                                              const EdgeInsets.only(left: 39),
-                                          child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            child: LinearProgressIndicator(
-                                              value: progress,
-                                              minHeight: 7,
-                                              backgroundColor:
-                                                  const Color(0xFFEDF0F5),
-                                              color: _teal,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                },
+                                label: 'Monthly orders',
+                                value: '${monthOrders.length}',
                               ),
-                          ],
-                        ),
+                              _SummaryItem(
+                                icon: Icons.receipt_long_rounded,
+                                label: 'Total orders',
+                                value: '${orders.length}',
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                      _Panel(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const _PanelTitle(
-                              icon: Icons.inventory_2_rounded,
-                              title: 'Inventory alerts',
-                              subtitle:
-                                  'Products with 5 or fewer items remaining',
-                            ),
-                            const SizedBox(height: 23),
-                            if (lowStock.isEmpty)
-                              const _EmptyState(
-                                icon: Icons.check_circle_outline_rounded,
-                                title: 'Inventory looks good',
-                                subtitle:
-                                    'No products currently need restocking.',
-                                success: true,
-                              )
-                            else
-                              ...lowStock.take(5).map(
-                                    (product) => Padding(
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // PRODUCTS AND INVENTORY
+                    _ResponsiveGrid(
+                      columns: wide ? 2 : 1,
+                      children: [
+                        _Panel(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const _PanelTitle(
+                                icon: Icons.workspace_premium_rounded,
+                                title: 'Top selling products',
+                                subtitle: 'Products ranked by units sold',
+                              ),
+                              const SizedBox(height: 23),
+                              if (topProducts.isEmpty)
+                                const _EmptyState(
+                                  icon: Icons.shopping_bag_outlined,
+                                  title: 'No sales yet',
+                                  subtitle:
+                                      'Your best-selling products will appear here.',
+                                )
+                              else
+                                ...topProducts
+                                    .take(5)
+                                    .toList()
+                                    .asMap()
+                                    .entries
+                                    .map(
+                                  (entry) {
+                                    final item = entry.value;
+                                    final maximum = topProducts.first.value;
+                                    final progress = maximum == 0
+                                        ? 0.0
+                                        : item.value / maximum;
+
+                                    return Padding(
                                       padding:
-                                          const EdgeInsets.only(bottom: 13),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(13),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFFFF7F0),
-                                          borderRadius:
-                                              BorderRadius.circular(13),
-                                          border: Border.all(
-                                            color: const Color(0xFFFFE5D0),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            const Icon(
-                                              Icons.warning_amber_rounded,
-                                              color: Color(0xFFE68A36),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Text(
-                                                product.name,
-                                                style: const TextStyle(
-                                                  color: _navy,
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w700,
+                                          const EdgeInsets.only(bottom: 19),
+                                      child: Column(
+                                        children: [
+                                          Row(
+                                            children: [
+                                              _Rank(number: entry.key + 1),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Text(
+                                                  item.key,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 13,
+                                                    color: _navy,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                            _Tag(
-                                              label: '${product.stock} left',
-                                              color: const Color(0xFFCE762B),
-                                              background:
-                                                  const Color(0xFFFFE8D3),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // RECENT ORDERS
-                  _Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const _PanelTitle(
-                          icon: Icons.receipt_long_rounded,
-                          title: 'Recent orders',
-                          subtitle: 'Keep track of your latest transactions',
-                        ),
-                        const SizedBox(height: 20),
-                        if (recentOrders.isEmpty)
-                          const _EmptyState(
-                            icon: Icons.receipt_long_outlined,
-                            title: 'No orders yet',
-                            subtitle: 'New orders will appear here.',
-                          )
-                        else
-                          ...recentOrders.take(5).map(
-                                (order) => Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 13),
-                                  decoration: const BoxDecoration(
-                                    border: Border(
-                                      bottom: BorderSide(
-                                        color: Color(0xFFEEF0F4),
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 39,
-                                        height: 39,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFEAF5F3),
-                                          borderRadius:
-                                              BorderRadius.circular(11),
-                                        ),
-                                        child: const Icon(
-                                          Icons.shopping_bag_outlined,
-                                          color: _teal,
-                                          size: 19,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Order #${order.id}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: _navy,
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 13,
+                                              Text(
+                                                '${item.value} sold',
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color: _muted,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              '${order.createdAt.day}/${order.createdAt.month}/${order.createdAt.year}',
-                                              style: const TextStyle(
-                                                color: _muted,
-                                                fontSize: 11,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          Text(
-                                            money.format(order.total),
-                                            style: const TextStyle(
-                                              color: _navy,
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w800,
-                                            ),
+                                            ],
                                           ),
-                                          const SizedBox(height: 5),
-                                          _Tag(
-                                            label: order.status,
-                                            color: _statusColor(order.status),
-                                            background:
-                                                _statusColor(order.status)
-                                                    .withValues(alpha: 0.10),
+                                          const SizedBox(height: 9),
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(left: 39),
+                                            child: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              child: LinearProgressIndicator(
+                                                value: progress,
+                                                minHeight: 7,
+                                                backgroundColor:
+                                                    const Color(0xFFEDF0F5),
+                                                color: _teal,
+                                              ),
+                                            ),
                                           ),
                                         ],
                                       ),
-                                    ],
-                                  ),
+                                    );
+                                  },
                                 ),
+                            ],
+                          ),
+                        ),
+                        _Panel(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const _PanelTitle(
+                                icon: Icons.inventory_2_rounded,
+                                title: 'Inventory alerts',
+                                subtitle:
+                                    'Products with 5 or fewer items remaining',
                               ),
+                              const SizedBox(height: 23),
+                              if (lowStock.isEmpty)
+                                const _EmptyState(
+                                  icon: Icons.check_circle_outline_rounded,
+                                  title: 'Inventory looks good',
+                                  subtitle:
+                                      'No products currently need restocking.',
+                                  success: true,
+                                )
+                              else
+                                ...lowStock.take(5).map(
+                                      (product) => Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 13),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(13),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFF7F0),
+                                            borderRadius:
+                                                BorderRadius.circular(13),
+                                            border: Border.all(
+                                              color: const Color(0xFFFFE5D0),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.warning_amber_rounded,
+                                                color: Color(0xFFE68A36),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Text(
+                                                  product.name,
+                                                  style: const TextStyle(
+                                                    color: _navy,
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                              _Tag(
+                                                label: '${product.stock} left',
+                                                color: const Color(0xFFCE762B),
+                                                background:
+                                                    const Color(0xFFFFE8D3),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
-                  ),
 
-                  const SizedBox(height: 26),
+                    const SizedBox(height: 20),
 
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.auto_graph_rounded,
-                        color: _teal,
-                        size: 17,
+                    // RECENT ORDERS
+                    _Panel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const _PanelTitle(
+                            icon: Icons.receipt_long_rounded,
+                            title: 'Recent orders',
+                            subtitle: 'Keep track of your latest transactions',
+                          ),
+                          const SizedBox(height: 20),
+                          if (recentOrders.isEmpty)
+                            const _EmptyState(
+                              icon: Icons.receipt_long_outlined,
+                              title: 'No orders yet',
+                              subtitle: 'New orders will appear here.',
+                            )
+                          else
+                            ...recentOrders.take(5).map(
+                                  (order) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 13),
+                                    decoration: const BoxDecoration(
+                                      border: Border(
+                                        bottom: BorderSide(
+                                          color: Color(0xFFEEF0F4),
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 39,
+                                          height: 39,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEAF5F3),
+                                            borderRadius:
+                                                BorderRadius.circular(11),
+                                          ),
+                                          child: const Icon(
+                                            Icons.shopping_bag_outlined,
+                                            color: _teal,
+                                            size: 19,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Order #${order.id}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: _navy,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                '${order.createdAt.day}/${order.createdAt.month}/${order.createdAt.year}',
+                                                style: const TextStyle(
+                                                  color: _muted,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              money.format(order.total),
+                                              style: const TextStyle(
+                                                color: _navy,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 5),
+                                            _Tag(
+                                              label: order.status,
+                                              color: _statusColor(order.status),
+                                              background:
+                                                  _statusColor(order.status)
+                                                      .withValues(alpha: 0.10),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'OrderFlow Business Analytics',
-                        style: TextStyle(
-                          color: _muted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                    ),
+
+                    const SizedBox(height: 26),
+
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.auto_graph_rounded,
+                          color: _teal,
+                          size: 17,
                         ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        _today,
-                        style: const TextStyle(
-                          color: _muted,
-                          fontSize: 11,
+                        const SizedBox(width: 8),
+                        const Text(
+                          'OrderFlow Business Analytics',
+                          style: TextStyle(
+                            color: _muted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          );
-        },
+                        const Spacer(),
+                        Text(
+                          _today,
+                          style: const TextStyle(
+                            color: _muted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

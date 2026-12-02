@@ -35,6 +35,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
 
   bool _loading = true;
   bool _saving = false;
+  String? _loadError;
 
   String? _customerId;
   String _method = paymentMethods.first;
@@ -57,6 +58,18 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
   }
 
   Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+        _lines.clear();
+        _customerId = null;
+        _method = paymentMethods.first;
+        _pay = paymentStatuses.first;
+        _notes.clear();
+      });
+    }
+
     try {
       final customers = await Db.customers();
       final products = await Db.products();
@@ -66,9 +79,18 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       if (_isEditing) {
         final order = widget.order!;
 
-        _customerId = customers.any((c) => c.id == order.customerId)
-            ? order.customerId
-            : null;
+        final customerExists = customers.any(
+          (customer) => customer.id == order.customerId,
+        );
+
+        if (!customerExists) {
+          throw Exception(
+            'The customer linked to this order could not be found. '
+            'Please restore the customer before editing this order.',
+          );
+        }
+
+        _customerId = order.customerId;
 
         if (paymentMethods.contains(order.paymentMethod)) {
           _method = order.paymentMethod;
@@ -123,15 +145,15 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         _customers = customers;
         _products = products;
         _loading = false;
+        _loadError = null;
       });
     } catch (e) {
       if (!mounted) return;
 
       setState(() {
         _loading = false;
+        _loadError = e.toString().replaceFirst('Exception: ', '');
       });
-
-      toast(context, 'Failed to load order form: $e');
     }
   }
 
@@ -333,8 +355,10 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
           ? const Center(
               child: CircularProgressIndicator(),
             )
-          : _buildForm(theme),
-      bottomNavigationBar: _loading
+          : _loadError != null
+              ? _buildLoadError(theme)
+              : _buildForm(theme),
+      bottomNavigationBar: _loading || _loadError != null
           ? null
           : SafeArea(
               child: Container(
@@ -394,6 +418,49 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _buildLoadError(ThemeData theme) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 54,
+                color: theme.colorScheme.error,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Unable to load order',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _loadError ?? 'Something went wrong while loading this order.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 22),
+              FilledButton.icon(
+                onPressed: _loading ? null : _load,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

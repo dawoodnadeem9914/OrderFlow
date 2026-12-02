@@ -31,6 +31,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _updating = false;
   bool _sharing = false;
   bool _deleting = false;
+  bool _cancelling = false;
+  bool _refreshing = false;
+
+  bool get _isBusy =>
+      _updating || _sharing || _deleting || _cancelling || _refreshing;
+
+  bool get _isCancelled => _status.toLowerCase() == 'cancelled';
 
   @override
   void initState() {
@@ -67,11 +74,26 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
+  Future<Order> _fetchLatestOrder() async {
+    final orders = await Db.orders();
+    return orders.firstWhere((order) => order.id == _order.id);
+  }
+
+  void _applyOrder(Order order) {
+    if (!mounted) return;
+
+    setState(() {
+      _order = order;
+      _status = order.status;
+      _paymentStatus = order.paymentStatus;
+    });
+  }
+
   Future<void> _update({
     String? status,
     String? pay,
   }) async {
-    if (_updating) return;
+    if (_isBusy) return;
 
     setState(() => _updating = true);
 
@@ -84,12 +106,28 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
       if (!mounted) return;
 
+      // Reflect the successful update immediately in the visible UI.
       setState(() {
         if (status != null) _status = status;
         if (pay != null) _paymentStatus = pay;
       });
 
-      toast(context, 'Order updated successfully.');
+      // Reload the complete order so its data stays in sync with Supabase.
+      try {
+        final refreshed = await _fetchLatestOrder();
+        _applyOrder(refreshed);
+        if (mounted) {
+          toast(context, 'Order updated successfully.');
+        }
+      } catch (_) {
+        if (mounted) {
+          toast(
+            context,
+            'Status updated, but order details could not refresh. '
+            'The invoice will refresh before sharing.',
+          );
+        }
+      }
     } catch (e) {
       if (mounted) {
         toast(context, 'Update failed: $e');
@@ -102,7 +140,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Future<void> _editOrder() async {
-    if (_updating || _sharing || _deleting) return;
+    if (_isBusy) return;
 
     final saved = await Navigator.push<bool>(
       context,
@@ -113,38 +151,43 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
     if (saved != true || !mounted) return;
 
+    setState(() => _refreshing = true);
+
     try {
-      final orders = await Db.orders();
-      final refreshed = orders.firstWhere(
-        (order) => order.id == _order.id,
-      );
+      final refreshed = await _fetchLatestOrder();
+      _applyOrder(refreshed);
 
-      if (!mounted) return;
-
-      setState(() {
-        _order = refreshed;
-        _status = refreshed.status;
-        _paymentStatus = refreshed.paymentStatus;
-      });
-
-      toast(context, 'Order details refreshed.');
+      if (mounted) {
+        toast(context, 'Order details refreshed.');
+      }
     } catch (e) {
       if (mounted) {
         toast(context, 'Order was saved, but refresh failed: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _refreshing = false);
       }
     }
   }
 
   Future<void> _shareInvoice() async {
-    if (_sharing) return;
+    if (_isBusy) return;
 
     setState(() => _sharing = true);
 
     try {
-      await shareInvoice(_order);
+      // Always fetch the latest database record before creating the PDF.
+      // This prevents the invoice from using an outdated status or payment status.
+      final latestOrder = await _fetchLatestOrder();
+
+      if (!mounted) return;
+
+      _applyOrder(latestOrder);
+      await shareInvoice(latestOrder);
     } catch (e) {
       if (mounted) {
-        toast(context, 'Unable to share invoice: $e');
+        toast(context, 'Unable to share the latest invoice: $e');
       }
     } finally {
       if (mounted) {
@@ -153,8 +196,85 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
+  Future<void> _cancelOrder() async {
+    if (_isBusy || _isCancelled) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Row(
+            children: [
+              Icon(
+                Icons.cancel_outlined,
+                color: Color(0xFFD75E70),
+              ),
+              SizedBox(width: 10),
+              Text('Cancel this order?'),
+            ],
+          ),
+          content: const Text(
+            'This order will remain in your order and invoice history. '
+            'Its item quantities will be returned to stock. '
+            'You cannot undo this action.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Keep order'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD75E70),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Cancel order'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _cancelling = true);
+
+    try {
+      await Db.cancelOrder(_order.id);
+
+      if (!mounted) return;
+
+      // The RPC has completed successfully. Reflect cancellation immediately.
+      setState(() => _status = 'cancelled');
+
+      // Refresh the full order record without risking a second cancellation.
+      try {
+        final refreshed = await _fetchLatestOrder();
+        _applyOrder(refreshed);
+      } catch (_) {
+        // The cancellation itself already succeeded in Supabase.
+      }
+
+      if (mounted) {
+        toast(context, 'Order cancelled and stock restored successfully.');
+      }
+    } catch (e) {
+      if (mounted) {
+        toast(context, 'Unable to cancel order: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _cancelling = false);
+      }
+    }
+  }
+
   Future<void> _delete() async {
-    if (_deleting) return;
+    if (_isBusy || _isCancelled) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -233,16 +353,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         ),
         actions: [
           IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             tooltip: 'Edit order',
-            onPressed: _deleting || _updating ? null : _editOrder,
+            onPressed: (_isBusy || _isCancelled) ? null : _editOrder,
             icon: const Icon(
               Icons.edit_outlined,
               color: _navy,
             ),
           ),
           IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             tooltip: 'Share PDF invoice',
-            onPressed: _sharing ? null : _shareInvoice,
+            onPressed: _isBusy ? null : _shareInvoice,
             icon: _sharing
                 ? const SizedBox(
                     width: 19,
@@ -258,8 +384,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ),
           ),
           IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             tooltip: 'Delete order',
-            onPressed: _deleting ? null : _delete,
+            onPressed: (_isBusy || _isCancelled) ? null : _delete,
             icon: _deleting
                 ? const SizedBox(
                     width: 19,
@@ -479,16 +608,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   // --------------------------------------------------
 
   Widget _buildStatusSection() {
+    final availableOrderStatuses = _isCancelled
+        ? <String>[_status]
+        : orderStatuses
+            .where((status) => status.toLowerCase() != 'cancelled')
+            .toList();
+
     return _Panel(
       title: 'Order management',
-      subtitle: 'Update the order and payment status',
+      subtitle: _isCancelled
+          ? 'This order has been cancelled'
+          : 'Update the order and payment status',
       icon: Icons.tune_rounded,
       child: Column(
         children: [
           _buildDropdown(
             label: 'Order status',
             value: _status,
-            values: orderStatuses,
+            values: availableOrderStatuses,
             color: _statusColor(_status),
             onChanged: (value) {
               if (value != null && value != _status) {
@@ -508,6 +645,70 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               }
             },
           ),
+          if (_isCancelled) ...[
+            const SizedBox(height: 15),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF0F2),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: const Color(0xFFF5D1D7)),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    color: Color(0xFFD75E70),
+                    size: 18,
+                  ),
+                  SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'This order is cancelled. Its stock has been restored, '
+                      'and it is kept here for record and invoice history.',
+                      style: TextStyle(
+                        color: Color(0xFF9E4352),
+                        fontSize: 11,
+                        height: 1.45,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _isBusy ? null : _cancelOrder,
+                icon: _cancelling
+                    ? const SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFD75E70),
+                        ),
+                      )
+                    : const Icon(Icons.cancel_outlined),
+                label: Text(
+                  _cancelling ? 'Cancelling order...' : 'Cancel order',
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFD75E70),
+                  side: const BorderSide(color: Color(0xFFE6AAB3)),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (_updating) ...[
             const SizedBox(height: 14),
             const LinearProgressIndicator(
@@ -576,7 +777,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ),
             );
           }).toList(),
-          onChanged: _updating ? null : onChanged,
+          onChanged: (_isBusy || _isCancelled) ? null : onChanged,
         ),
       ],
     );
@@ -860,47 +1061,67 @@ class _ItemTableHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 9),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 4,
-            child: Text(
-              'PRODUCT',
-              style: TextStyle(
-                color: _muted,
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 360;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(
+            children: [
+              const Expanded(
+                flex: 4,
+                child: Text(
+                  'PRODUCT',
+                  style: TextStyle(
+                    color: _muted,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
-            ),
+              if (compact)
+                const Expanded(
+                  flex: 5,
+                  child: Text(
+                    'QTY / PRICE',
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      color: _muted,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                )
+              else ...[
+                const Expanded(
+                  flex: 2,
+                  child: Text(
+                    'QTY',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _muted,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const Expanded(
+                  flex: 3,
+                  child: Text(
+                    'UNIT PRICE',
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      color: _muted,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              'QTY',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: _muted,
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text(
-              'UNIT PRICE',
-              textAlign: TextAlign.end,
-              style: TextStyle(
-                color: _muted,
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -924,63 +1145,130 @@ class _ItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 13),
-      decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFEEF0F4)),
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 4,
-            child: Text(
-              name,
-              style: const TextStyle(
-                color: _navy,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 360;
+
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          decoration: const BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: Color(0xFFEEF0F4)),
             ),
           ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              '$quantity',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _muted,
-                fontSize: 12,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  unitPrice,
-                  style: const TextStyle(
-                    color: _muted,
-                    fontSize: 10,
-                  ),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: Text(
+                            name,
+                            style: const TextStyle(
+                              color: _navy,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 5,
+                          child: Text(
+                            'Qty: $quantity',
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              color: _muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Unit: $unitPrice',
+                            style: const TextStyle(
+                              color: _muted,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            subtotal,
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              color: _navy,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: Text(
+                        name,
+                        style: const TextStyle(
+                          color: _navy,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        '$quantity',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: _muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            unitPrice,
+                            style: const TextStyle(
+                              color: _muted,
+                              fontSize: 10,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtotal,
+                            style: const TextStyle(
+                              color: _navy,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  subtotal,
-                  style: const TextStyle(
-                    color: _navy,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

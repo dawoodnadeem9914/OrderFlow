@@ -30,11 +30,18 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   String? _status;
   String _query = '';
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _future = Db.orders(customerId: widget.customerId);
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   void _reload() {
@@ -133,6 +140,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'ordersNewOrderFab',
         onPressed: _createOrder,
         backgroundColor: _teal,
         foregroundColor: Colors.white,
@@ -247,7 +255,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
                           const SizedBox(height: 17),
 
-                          // OUTSTANDING PAYMENT SUMMARY
+                          // UNPAID / PARTIAL ORDER VALUE SUMMARY
                           _OutstandingCard(
                             amount: money.format(outstanding),
                             unpaidCount: orders
@@ -292,6 +300,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
                           // SEARCH
                           TextField(
+                            controller: _searchController,
                             onChanged: (value) {
                               setState(() => _query = value);
                             },
@@ -309,6 +318,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               suffixIcon: _query.isNotEmpty
                                   ? IconButton(
                                       onPressed: () {
+                                        _searchController.clear();
                                         setState(() => _query = '');
                                       },
                                       icon: const Icon(Icons.close_rounded),
@@ -375,6 +385,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             _EmptyOrders(
                               hasFilters: _query.isNotEmpty || _status != null,
                               onClear: () {
+                                _searchController.clear();
                                 setState(() {
                                   _query = '';
                                   _status = null;
@@ -585,7 +596,7 @@ class _OutstandingCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Outstanding payments',
+                  'Unpaid/partial order value',
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 11,
@@ -607,7 +618,7 @@ class _OutstandingCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$unpaidCount orders with outstanding payment status',
+                  'Full order value across $unpaidCount unpaid or partial orders',
                   style: const TextStyle(
                     color: Colors.white70,
                     fontSize: 10,
