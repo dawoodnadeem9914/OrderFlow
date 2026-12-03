@@ -19,6 +19,19 @@
 
 ---
 
+## 🚀 Live Demo & Downloads
+
+Try OrderFlow online or download the Android application.
+
+| Platform | Link |
+|---|---|
+| 🌐 **Web Application** | [Open OrderFlow](https://orderflow-sme.netlify.app) |
+| 📱 **Android Application** | [Download OrderFlow APK](https://drive.google.com/file/d/1W5ds4QnowusIOIG_Ta2_sDOBDIcVqwAQ/view?usp=sharing) |
+
+**Note:** The web application works on modern browsers, including Chrome and Safari. The Android APK is only for Android devices. iPhone users can use the web application through Safari.
+
+---
+
 ## Table of Contents
 
 - [About the Project](#-about-the-project)
