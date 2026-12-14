@@ -2,7 +2,7 @@ double _d(dynamic v) => (v as num).toDouble();
 
 class Customer {
   final String id, name, channel;
-  final String? phone, address;
+  final String? phone, address, portalUserId;
 
   Customer({
     required this.id,
@@ -10,7 +10,10 @@ class Customer {
     required this.channel,
     this.phone,
     this.address,
+    this.portalUserId,
   });
+
+  bool get hasPortalAccount => portalUserId != null && portalUserId!.isNotEmpty;
 
   factory Customer.fromMap(Map<String, dynamic> m) => Customer(
         id: m['id'],
@@ -18,6 +21,7 @@ class Customer {
         channel: m['channel'] ?? 'Other',
         phone: m['phone'],
         address: m['address'],
+        portalUserId: m['portal_user_id']?.toString(),
       );
 }
 
