@@ -15,22 +15,22 @@ concurrency:
 
 jobs:
   check-supabase:
-    name: Check Supabase REST API
+    name: Check Supabase Auth health
     runs-on: ubuntu-latest
     timeout-minutes: 2
 
     env:
       SUPABASE_URL: https://mxdkyxwdwvddtvpjluol.supabase.co
-      # Public publishable key only. Never use a service_role/secret key here.
+      # Public publishable key only. Never use a service-role/secret key here.
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_I6WOBoy85-1a7eizSF5DOA_c1jv85PY
 
     steps:
-      - name: Check Supabase REST endpoint
+      - name: Check Supabase Auth health endpoint
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Checking OrderFlow Supabase REST API..."
+          echo "Checking OrderFlow Supabase Auth health..."
 
           http_status="$(curl \
             --silent \
@@ -42,13 +42,13 @@ jobs:
             --retry-delay 5 \
             --retry-all-errors \
             --header "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
-            "${SUPABASE_URL}/rest/v1/")"
+            "${SUPABASE_URL}/auth/v1/health")"
 
-          echo "Supabase REST API returned HTTP ${http_status}."
+          echo "Supabase Auth health endpoint returned HTTP ${http_status}."
 
           if [[ ! "${http_status}" =~ ^2[0-9][0-9]$ ]]; then
-            echo "::error::Supabase REST API health check failed (HTTP ${http_status})."
+            echo "::error::Supabase health check failed (HTTP ${http_status})."
             exit 1
           fi
 
-          echo "Supabase REST API is responding successfully."
+          echo "Supabase Auth service is responding successfully."
