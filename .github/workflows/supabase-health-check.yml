@@ -21,7 +21,7 @@ jobs:
 
     env:
       SUPABASE_URL: https://mxdkyxwdwvddtvpjluol.supabase.co
-      # Publishable key only. Never put a service_role/secret key in this workflow.
+      # Public publishable key only. Never use a service_role/secret key here.
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_I6WOBoy85-1a7eizSF5DOA_c1jv85PY
 
     steps:
@@ -42,7 +42,6 @@ jobs:
             --retry-delay 5 \
             --retry-all-errors \
             --header "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
-            --header "Authorization: Bearer ${SUPABASE_PUBLISHABLE_KEY}" \
             "${SUPABASE_URL}/rest/v1/")"
 
           echo "Supabase REST API returned HTTP ${http_status}."
