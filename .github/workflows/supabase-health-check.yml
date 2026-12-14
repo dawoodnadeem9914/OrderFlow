@@ -1,0 +1,55 @@
+name: Supabase Availability Check
+
+on:
+  schedule:
+    # Runs daily at 09:17 Malaysia time (01:17 UTC).
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-availability-check
+  cancel-in-progress: true
+
+jobs:
+  check-supabase:
+    name: Check Supabase REST API
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    env:
+      SUPABASE_URL: https://mxdkyxwdwvddtvpjluol.supabase.co
+      # Publishable key only. Never put a service_role/secret key in this workflow.
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_I6WOBoy85-1a7eizSF5DOA_c1jv85PY
+
+    steps:
+      - name: Check Supabase REST endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking OrderFlow Supabase REST API..."
+
+          http_status="$(curl \
+            --silent \
+            --show-error \
+            --output /dev/null \
+            --write-out "%{http_code}" \
+            --max-time 20 \
+            --retry 2 \
+            --retry-delay 5 \
+            --retry-all-errors \
+            --header "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+            --header "Authorization: Bearer ${SUPABASE_PUBLISHABLE_KEY}" \
+            "${SUPABASE_URL}/rest/v1/")"
+
+          echo "Supabase REST API returned HTTP ${http_status}."
+
+          if [[ ! "${http_status}" =~ ^2[0-9][0-9]$ ]]; then
+            echo "::error::Supabase REST API health check failed (HTTP ${http_status})."
+            exit 1
+          fi
+
+          echo "Supabase REST API is responding successfully."
