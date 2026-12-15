@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models.dart';
 import '../services/db.dart';
+import 'customer_orders_screen.dart';
+import 'customer_profile_screen.dart';
 
 class CustomerPortalScreen extends StatefulWidget {
   const CustomerPortalScreen({super.key});
@@ -17,19 +20,201 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   bool _loading = true;
   bool _checkingOut = false;
 
+  // Account linking (invitation) state
+  bool _linked = false;
+  String? _customerName;
+  String? _businessName;
+  String? _accountError;
+  bool _accepting = false;
+  final TextEditingController _inviteController = TextEditingController();
+
+  // Details used when joining a shop (filled in from sign-up)
+  final _joinFormKey = GlobalKey<FormState>();
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _addressController = TextEditingController();
+
   String _paymentMethod = 'Cash';
   final TextEditingController _notesController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _loadProducts();
+
+    final details = Db.signUpDetails();
+    _nameController.text = details['name'] ?? '';
+    _phoneController.text = details['phone'] ?? '';
+    _addressController.text = details['address'] ?? '';
+
+    _checkAccount();
   }
 
   @override
   void dispose() {
     _notesController.dispose();
+    _inviteController.dispose();
+    _nameController.dispose();
+    _phoneController.dispose();
+    _addressController.dispose();
     super.dispose();
+  }
+
+  /// Shows the loading spinner again and re-checks the account.
+  /// Used by "Try again" and after an invitation is accepted.
+  Future<void> _loadAccount() async {
+    setState(() {
+      _loading = true;
+      _accountError = null;
+    });
+
+    await _checkAccount();
+  }
+
+  /// Checks whether this login is linked to a business customer record.
+  /// Linked → load products. Not linked → show the invitation screen.
+  Future<void> _checkAccount() async {
+    try {
+      final profile = await Db.myCustomerProfile();
+
+      if (!mounted) return;
+
+      if (profile == null) {
+        setState(() {
+          _linked = false;
+          _customerName = null;
+          _businessName = null;
+          _loading = false;
+        });
+        return;
+      }
+
+      setState(() {
+        _linked = true;
+        _customerName = profile['name'] as String?;
+        _businessName = profile['business_name'] as String?;
+      });
+
+      await _loadProducts();
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _accountError = Db.errorMessage(e);
+      });
+    }
+  }
+
+  /// Finds the invitation code inside whatever was typed or pasted.
+  /// This handles extra spaces, a code pasted twice, or a code
+  /// copied together with other text. The server still checks it.
+  String? _extractInvitationCode(String input) {
+    final match = RegExp(
+      r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+      r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}',
+    ).firstMatch(input);
+
+    return match?.group(0);
+  }
+
+  /// A shop code looks like K7MP2Q (6 letters/numbers).
+  String? _extractShopCode(String input) {
+    final cleaned = input.trim().toUpperCase().replaceAll(' ', '');
+    return RegExp(r'^[A-Z0-9]{6}$').hasMatch(cleaned) ? cleaned : null;
+  }
+
+  /// Joins a shop with either a shop code or an invitation code.
+  Future<void> _joinShop() async {
+    final typed = _inviteController.text.trim();
+
+    if (typed.isEmpty) {
+      _showMessage('Please enter a shop code or invitation code');
+      return;
+    }
+
+    if (!_joinFormKey.currentState!.validate()) return;
+
+    final invitationCode = _extractInvitationCode(typed);
+    final shopCode = invitationCode == null ? _extractShopCode(typed) : null;
+
+    if (invitationCode == null && shopCode == null) {
+      _showMessage('That code does not look right. A shop code has 6 '
+          'letters/numbers; an invitation code is longer.');
+      return;
+    }
+
+    // Show the cleaned-up code in the box.
+    _inviteController.text = invitationCode ?? shopCode!;
+
+    FocusScope.of(context).unfocus();
+    setState(() => _accepting = true);
+
+    try {
+      final String message;
+
+      if (invitationCode != null) {
+        final name = await Db.acceptCustomerPortalInvitation(
+          invitationCode,
+          name: _nameController.text,
+          phone: _phoneController.text,
+          address: _addressController.text,
+        );
+        message = 'Account linked successfully. Welcome, $name!';
+      } else {
+        final business = await Db.joinBusiness(
+          joinCode: shopCode!,
+          name: _nameController.text,
+          phone: _phoneController.text,
+          address: _addressController.text,
+        );
+        message = 'You joined $business. Happy shopping!';
+      }
+
+      if (!mounted) return;
+
+      setState(() => _accepting = false);
+      _inviteController.clear();
+      _showMessage(message);
+
+      // Reload the account so the product catalogue appears.
+      await _loadAccount();
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _accepting = false);
+      _showMessage(Db.errorMessage(e));
+    }
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CustomerProfileScreen()),
+    );
+
+    // The name may have changed.
+    if (mounted) await _loadAccount();
+  }
+
+  void _openMyOrders() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CustomerOrdersScreen()),
+    );
+  }
+
+  Future<void> _pasteInvitationCode() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+
+    if (!mounted) return;
+
+    if (text.isEmpty) {
+      _showMessage('Clipboard is empty');
+      return;
+    }
+
+    _inviteController.text = text;
   }
 
   Future<void> _loadProducts() async {
@@ -46,7 +231,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       if (!mounted) return;
 
       setState(() => _loading = false);
-      _showMessage('Could not load products: $e');
+      _showMessage('Could not load products: ${Db.errorMessage(e)}');
     }
   }
 
@@ -141,11 +326,22 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
             size: 55,
           ),
           title: const Text('Order placed successfully!'),
-          content: Text('Your order number is:\n$orderId'),
+          content: Text(
+            'Your invoice number is:\n'
+            'INV-${orderId.substring(0, 8).toUpperCase()}\n\n'
+            'The business will update the order and payment status.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Continue shopping'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _openMyOrders();
+              },
+              child: const Text('View my orders'),
             ),
           ],
         ),
@@ -154,7 +350,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       if (!mounted) return;
 
       setState(() => _checkingOut = false);
-      _showMessage('Checkout failed: $e');
+      _showMessage('Checkout failed: ${Db.errorMessage(e)}');
     }
   }
 
@@ -386,22 +582,209 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     );
   }
 
+  /// Shown when this login is not yet linked to a shop.
+  Widget _buildInvitationView() {
+    String? requiredField(String? value, String message) =>
+        (value ?? '').trim().isEmpty ? message : null;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Form(
+          key: _joinFormKey,
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              const SizedBox(height: 16),
+              Icon(
+                Icons.storefront_outlined,
+                size: 64,
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Join a shop',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Enter the shop code or invitation code you received '
+                'from the business to start ordering.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 28),
+              TextField(
+                controller: _inviteController,
+                enabled: !_accepting,
+                autocorrect: false,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: 'Shop code or invitation code',
+                  hintText: 'e.g. K7MP2Q',
+                  prefixIcon: const Icon(Icons.key_outlined),
+                  suffixIcon: IconButton(
+                    tooltip: 'Paste',
+                    onPressed: _accepting ? null : _pasteInvitationCode,
+                    icon: const Icon(Icons.content_paste_rounded),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Your details',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'The shop uses these for your orders and deliveries.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _nameController,
+                enabled: !_accepting,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Full name',
+                  prefixIcon: Icon(Icons.person_outline_rounded),
+                ),
+                validator: (v) => requiredField(v, 'Enter your full name'),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _phoneController,
+                enabled: !_accepting,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Phone number',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                validator: (v) => requiredField(v, 'Enter your phone number'),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _addressController,
+                enabled: !_accepting,
+                minLines: 2,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Delivery address',
+                  prefixIcon: Icon(Icons.location_on_outlined),
+                ),
+                validator: (v) =>
+                    requiredField(v, 'Enter your delivery address'),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton.icon(
+                  onPressed: _accepting ? null : _joinShop,
+                  icon: _accepting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.login_rounded),
+                  label: Text(_accepting ? 'Joining...' : 'Join shop'),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Invitation codes expire after 7 days and can only be used '
+                'once. Ask the business for a new code if yours does not work.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Shown when the account check itself failed (e.g. no internet).
+  Widget _buildAccountError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_outlined, size: 56),
+            const SizedBox(height: 14),
+            const Text(
+              'Could not load your account',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(_accountError ?? '', textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: _loadAccount,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_accountError != null) {
+      return _buildAccountError();
+    }
+
+    if (!_linked) {
+      return _buildInvitationView();
+    }
+
+    return _buildCatalogue();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Customer Portal'),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 18),
-            child: Center(
-              child: Badge(
-                label: Text('$_cartItemCount'),
-                isLabelVisible: _cartItemCount > 0,
-                child: const Icon(Icons.shopping_cart_outlined),
+          if (_linked)
+            IconButton(
+              tooltip: 'My profile',
+              onPressed: _openProfile,
+              icon: const Icon(Icons.person_outline_rounded),
+            ),
+          if (_linked)
+            IconButton(
+              tooltip: 'My orders',
+              onPressed: _openMyOrders,
+              icon: const Icon(Icons.receipt_long_outlined),
+            ),
+          if (_linked)
+            Padding(
+              padding: const EdgeInsets.only(right: 18),
+              child: Center(
+                child: Badge(
+                  label: Text('$_cartItemCount'),
+                  isLabelVisible: _cartItemCount > 0,
+                  child: const Icon(Icons.shopping_cart_outlined),
+                ),
               ),
             ),
-          ),
           IconButton(
             tooltip: 'Sign out',
             onPressed: () async {
@@ -411,48 +794,55 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadProducts,
-              child: _products.isEmpty
-                  ? ListView(
-                      children: const [
-                        SizedBox(height: 150),
-                        Icon(Icons.inventory_2_outlined, size: 60),
-                        SizedBox(height: 16),
-                        Center(
-                          child: Text('No products available'),
-                        ),
-                      ],
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        const Text(
-                          'Welcome!',
-                          style: TextStyle(
-                            fontSize: 25,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
+      body: _buildBody(),
+    );
+  }
+
+  Widget _buildCatalogue() {
+    return RefreshIndicator(
+      onRefresh: _loadProducts,
+      child: _products.isEmpty
+          ? ListView(
+              children: const [
+                SizedBox(height: 150),
+                Icon(Icons.inventory_2_outlined, size: 60),
+                SizedBox(height: 16),
+                Center(
+                  child: Text('No products available'),
+                ),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  _customerName == null
+                      ? 'Welcome!'
+                      : 'Welcome, $_customerName!',
+                  style: const TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _businessName == null
+                      ? 'Browse products and place your order.'
+                      : 'Shopping at $_businessName. '
                           'Browse products and place your order.',
-                        ),
-                        const SizedBox(height: 22),
-                        const Text(
-                          'Available Products',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        ..._products.map(_buildProductCard),
-                        _buildCartSection(),
-                      ],
-                    ),
+                ),
+                const SizedBox(height: 22),
+                const Text(
+                  'Available Products',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ..._products.map(_buildProductCard),
+                _buildCartSection(),
+              ],
             ),
     );
   }

@@ -7,7 +7,14 @@ final dateFmt = DateFormat('d MMM yyyy, h:mm a');
 const orderStatuses = ['pending', 'processing', 'shipped', 'completed'];
 const paymentStatuses = ['unpaid', 'partial', 'paid'];
 const paymentMethods = ['cash', 'bank transfer', 'e-wallet', 'card'];
-const channels = ['WhatsApp', 'Instagram', 'Facebook', 'Walk-in', 'Other'];
+const channels = [
+  'WhatsApp',
+  'Instagram',
+  'Facebook',
+  'Walk-in',
+  'Customer Portal',
+  'Other',
+];
 
 String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 

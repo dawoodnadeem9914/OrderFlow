@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'customers_screen.dart';
 import 'dashboard_screen.dart';
+import 'invitations_screen.dart';
 import 'invoices_screen.dart';
 import 'orders_screen.dart';
 import 'products_screen.dart';
@@ -35,6 +36,7 @@ class _HomeShellState extends State<HomeShell> {
     StockHistoryScreen(key: _stockHistoryKey),
     const ReportsScreen(),
     const CustomersScreen(),
+    const InvitationsScreen(),
   ];
 
   final List<_NavigationItem> _items = const [
@@ -72,6 +74,11 @@ class _HomeShellState extends State<HomeShell> {
       label: 'Customers',
       icon: Icons.people_outline_rounded,
       selectedIcon: Icons.people_rounded,
+    ),
+    _NavigationItem(
+      label: 'Invitations',
+      icon: Icons.person_add_alt_outlined,
+      selectedIcon: Icons.person_add_alt_1_rounded,
     ),
   ];
 

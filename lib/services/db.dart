@@ -49,15 +49,139 @@ class Db {
     return result.toString();
   }
 
+  /// Customer accepts an invitation. The name, phone and address are
+  /// only used when the invitation is for a brand-new customer.
   static Future<String> acceptCustomerPortalInvitation(
-    String token,
-  ) async {
+    String token, {
+    String? name,
+    String? phone,
+    String? address,
+  }) async {
     final result = await _c.rpc(
       'accept_customer_portal_invitation',
-      params: {'p_token': token.trim()},
+      params: {
+        'p_token': token.trim(),
+        'p_name': name,
+        'p_phone': phone,
+        'p_address': address,
+      },
     );
 
     return result.toString();
+  }
+
+  /// Owner invites someone who is not in their customer list yet.
+  static Future<String> createNewCustomerInvitation(String? inviteeName) async {
+    final result = await _c.rpc(
+      'create_new_customer_invitation',
+      params: {'p_invitee_name': inviteeName},
+    );
+
+    return result.toString();
+  }
+
+  /// Owner's invitations, newest first. Each row has: id, customer_id,
+  /// display_name, is_new_customer, token, status, expires_at,
+  /// created_at, used_at.
+  static Future<List<Map<String, dynamic>>> customerPortalInvitations() async {
+    final result = await _c.rpc('list_customer_portal_invitations');
+
+    return (result as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
+  static Future<void> revokeCustomerPortalInvitation(String invitationId) =>
+      _c.rpc(
+        'revoke_customer_portal_invitation',
+        params: {'p_invitation_id': invitationId},
+      );
+
+  // ---- Business (Owner) ----
+
+  /// The owner's business: name, join_code, portal_enabled.
+  static Future<Map<String, dynamic>> myBusiness() async {
+    final result = await _c.rpc('my_business');
+    return Map<String, dynamic>.from((result as List).first as Map);
+  }
+
+  static Future<void> updateMyBusiness(String name) =>
+      _c.rpc('update_my_business', params: {'p_name': name.trim()});
+
+  /// Makes a new join code. The old code stops working.
+  static Future<String> regenerateJoinCode() async {
+    final result = await _c.rpc('regenerate_join_code');
+    return result.toString();
+  }
+
+  // ---- Customer Account ----
+
+  /// Customer joins a business using its join code.
+  /// Returns the business name.
+  static Future<String> joinBusiness({
+    required String joinCode,
+    required String name,
+    required String phone,
+    required String address,
+  }) async {
+    final result = await _c.rpc(
+      'join_business',
+      params: {
+        'p_join_code': joinCode.trim(),
+        'p_name': name.trim(),
+        'p_phone': phone.trim(),
+        'p_address': address.trim(),
+      },
+    );
+
+    return result.toString();
+  }
+
+  static Future<void> updateMyCustomerProfile({
+    required String name,
+    required String phone,
+    required String address,
+  }) =>
+      _c.rpc(
+        'update_my_customer_profile',
+        params: {
+          'p_name': name.trim(),
+          'p_phone': phone.trim(),
+          'p_address': address.trim(),
+        },
+      );
+
+  /// Details the customer typed when they signed up
+  /// (used to fill in the "Join a shop" form).
+  static Map<String, String> signUpDetails() {
+    final data = _c.auth.currentUser?.userMetadata ?? {};
+    String read(String key) => (data[key] ?? '').toString();
+
+    return {
+      'name': read('full_name'),
+      'phone': read('phone'),
+      'address': read('address'),
+    };
+  }
+
+  static String? currentEmail() => _c.auth.currentUser?.email;
+
+  /// Returns the business customer record linked to the signed-in
+  /// customer account, or null if no invitation has been accepted yet.
+  static Future<Map<String, dynamic>?> myCustomerProfile() async {
+    final result = await _c.rpc('my_customer_profile');
+    final rows = result as List;
+
+    if (rows.isEmpty) return null;
+
+    return Map<String, dynamic>.from(rows.first as Map);
+  }
+
+  /// Turns a Supabase error into a short message for the user.
+  static String errorMessage(Object error) {
+    if (error is PostgrestException) return error.message;
+    if (error is AuthException) return error.message;
+    return error.toString();
   }
 
   // ---- Products (Owner) ----

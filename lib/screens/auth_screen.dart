@@ -15,6 +15,15 @@ class _AuthScreenState extends State<AuthScreen> {
   final _password = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
+  // Sign-up details
+  final _businessName = TextEditingController();
+  final _fullName = TextEditingController();
+  final _phone = TextEditingController();
+  final _address = TextEditingController();
+
+  /// Sign-up account type: false = customer, true = business owner.
+  bool _isOwner = false;
+
   bool _isLogin = true;
   bool _loading = false;
   bool _showPassword = false;
@@ -27,6 +36,10 @@ class _AuthScreenState extends State<AuthScreen> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _businessName.dispose();
+    _fullName.dispose();
+    _phone.dispose();
+    _address.dispose();
     super.dispose();
   }
 
@@ -43,9 +56,22 @@ class _AuthScreenState extends State<AuthScreen> {
           password: _password.text,
         );
       } else {
+        // The database reads account_type to give the new account
+        // the right role. Owners also get their own business.
         final result = await auth.signUp(
           email: _email.text.trim(),
           password: _password.text,
+          data: _isOwner
+              ? {
+                  'account_type': 'owner',
+                  'business_name': _businessName.text.trim(),
+                }
+              : {
+                  'account_type': 'customer',
+                  'full_name': _fullName.text.trim(),
+                  'phone': _phone.text.trim(),
+                  'address': _address.text.trim(),
+                },
         );
 
         if (result.session == null && mounted) {
@@ -201,8 +227,10 @@ class _AuthScreenState extends State<AuthScreen> {
             const SizedBox(height: 8),
             Text(
               _isLogin
-                  ? 'Sign in to continue managing your business.'
-                  : 'Set up your account and start managing orders.',
+                  ? 'Sign in to your OrderFlow account.'
+                  : _isOwner
+                      ? 'Create your business and start managing orders.'
+                      : 'Create your account to start ordering.',
               style: const TextStyle(
                 color: _muted,
                 fontSize: 14,
@@ -210,6 +238,112 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
             const SizedBox(height: 28),
+            if (!_isLogin) ...[
+              const _FieldLabel('I WANT TO'),
+              const SizedBox(height: 9),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.shopping_bag_outlined),
+                    label: Text('Order as a customer'),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.storefront_outlined),
+                    label: Text('Run a business'),
+                  ),
+                ],
+                selected: {_isOwner},
+                showSelectedIcon: false,
+                onSelectionChanged: _loading
+                    ? null
+                    : (value) => setState(() => _isOwner = value.first),
+                style: SegmentedButton.styleFrom(
+                  selectedBackgroundColor: _teal.withValues(alpha: 0.12),
+                  selectedForegroundColor: _teal,
+                  foregroundColor: _muted,
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 19),
+              if (_isOwner) ...[
+                const _FieldLabel('BUSINESS NAME'),
+                const SizedBox(height: 9),
+                TextFormField(
+                  controller: _businessName,
+                  enabled: !_loading,
+                  textInputAction: TextInputAction.next,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: _inputDecoration(
+                    hint: 'e.g. Ema Bakery',
+                    icon: Icons.storefront_outlined,
+                  ),
+                  validator: (value) =>
+                      _required(value, 'Enter your business name', max: 80),
+                ),
+              ] else ...[
+                const _FieldLabel('FULL NAME'),
+                const SizedBox(height: 9),
+                TextFormField(
+                  controller: _fullName,
+                  enabled: !_loading,
+                  textInputAction: TextInputAction.next,
+                  textCapitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.name],
+                  decoration: _inputDecoration(
+                    hint: 'Your full name',
+                    icon: Icons.person_outline_rounded,
+                  ),
+                  validator: (value) =>
+                      _required(value, 'Enter your full name', max: 100),
+                ),
+                const SizedBox(height: 19),
+                const _FieldLabel('PHONE NUMBER'),
+                const SizedBox(height: 9),
+                TextFormField(
+                  controller: _phone,
+                  enabled: !_loading,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.telephoneNumber],
+                  decoration: _inputDecoration(
+                    hint: 'e.g. +60 12 345 6789',
+                    icon: Icons.phone_outlined,
+                  ),
+                  validator: (value) {
+                    final message =
+                        _required(value, 'Enter your phone number', max: 30);
+                    if (message != null) return message;
+                    final digits =
+                        value!.replaceAll(RegExp(r'[^0-9]'), '').length;
+                    return digits < 7 ? 'Enter a valid phone number' : null;
+                  },
+                ),
+                const SizedBox(height: 19),
+                const _FieldLabel('DELIVERY ADDRESS'),
+                const SizedBox(height: 9),
+                TextFormField(
+                  controller: _address,
+                  enabled: !_loading,
+                  minLines: 2,
+                  maxLines: 3,
+                  keyboardType: TextInputType.streetAddress,
+                  textCapitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.fullStreetAddress],
+                  decoration: _inputDecoration(
+                    hint: 'Street, city, postcode',
+                    icon: Icons.location_on_outlined,
+                  ),
+                  validator: (value) =>
+                      _required(value, 'Enter your delivery address', max: 300),
+                ),
+              ],
+              const SizedBox(height: 19),
+            ],
             const _FieldLabel('EMAIL ADDRESS'),
             const SizedBox(height: 9),
             TextFormField(
@@ -356,6 +490,14 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
       ),
     );
+  }
+
+  /// Returns an error message if the field is empty or too long.
+  String? _required(String? value, String message, {required int max}) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return message;
+    if (text.length > max) return 'Too long (maximum $max characters)';
+    return null;
   }
 
   InputDecoration _inputDecoration({

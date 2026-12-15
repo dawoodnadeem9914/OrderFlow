@@ -180,9 +180,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
           final completed =
               orders.where((o) => o.status.toLowerCase() == 'completed').length;
 
-          final outstanding = orders
-              .where((o) => o.paymentStatus.toLowerCase() != 'paid')
-              .fold<double>(0, (sum, o) => sum + o.total);
+          // Cancelled orders are not money owed, so they are left out
+          // (same rule as the Dashboard and Reports).
+          final unpaidOrders = orders
+              .where((o) =>
+                  o.status.toLowerCase() != 'cancelled' &&
+                  o.paymentStatus.toLowerCase() != 'paid')
+              .toList();
+
+          final outstanding =
+              unpaidOrders.fold<double>(0, (sum, o) => sum + o.total);
 
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -258,10 +265,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           // UNPAID / PARTIAL ORDER VALUE SUMMARY
                           _OutstandingCard(
                             amount: money.format(outstanding),
-                            unpaidCount: orders
-                                .where((o) =>
-                                    o.paymentStatus.toLowerCase() != 'paid')
-                                .length,
+                            unpaidCount: unpaidOrders.length,
                           ),
 
                           const SizedBox(height: 28),
