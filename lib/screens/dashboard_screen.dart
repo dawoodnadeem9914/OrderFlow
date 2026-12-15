@@ -3,9 +3,9 @@ import '../models.dart';
 import '../services/db.dart';
 import '../utils.dart';
 
-const _navy = Color(0xFF172B4D);
-const _teal = Color(0xFF0F9D8A);
-const _background = Color(0xFFF4F6FA);
+const _navy = Color(0xFF14243A);
+const _teal = Color(0xFF0F8B83);
+const _background = Color(0xFFF3F6FA);
 const _muted = Color(0xFF8993A4);
 
 class DashboardScreen extends StatefulWidget {
@@ -18,10 +18,25 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   late Future<(List<Order>, List<Product>)> _future;
 
+  /// Shop name shown in the header (loaded separately; optional).
+  String? _businessName;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _loadBusinessName();
+  }
+
+  Future<void> _loadBusinessName() async {
+    try {
+      final business = await Db.myBusiness();
+      if (mounted) {
+        setState(() => _businessName = (business['name'] ?? '').toString());
+      }
+    } catch (_) {
+      // The header simply shows "OrderFlow" instead.
+    }
   }
 
   Future<(List<Order>, List<Product>)> _load() async {
@@ -117,8 +132,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 salesOrders.fold<double>(0, (sum, o) => sum + o.total);
 
             final pendingOrders = orders
-                .where((o) => o.status == 'pending' || o.status == 'processing')
+                .where((o) =>
+                    o.status == 'pending' ||
+                    o.status == 'processing' ||
+                    o.status == 'ready')
                 .toList();
+
+            // "Needs attention" counts
+            final newOrders = orders.where((o) => o.status == 'pending').length;
+            final preparingOrders =
+                orders.where((o) => o.status == 'processing').length;
+            final readyOrders = orders.where((o) => o.status == 'ready').length;
 
             final unpaidOrders =
                 salesOrders.where((o) => o.paymentStatus != 'paid').toList();
@@ -156,6 +180,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   .fold<double>(0, (sum, o) => sum + o.total);
             });
 
+            final todayOrders = salesOrders
+                .where((o) =>
+                    o.createdAt.year == now.year &&
+                    o.createdAt.month == now.month &&
+                    o.createdAt.day == now.day)
+                .toList();
+            final todaySales =
+                todayOrders.fold<double>(0, (sum, o) => sum + o.total);
+
             return LayoutBuilder(
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 1050;
@@ -169,80 +202,123 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     110,
                   ),
                   children: [
-                    // HEADER
-                    LayoutBuilder(
-                      builder: (context, headerConstraints) {
-                        final compact = headerConstraints.maxWidth < 460;
+                    // HEADER (navy hero with today's numbers)
+                    Container(
+                      padding: EdgeInsets.all(wide ? 28 : 20),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF14243A), Color(0xFF1E4A5F)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, headerConstraints) {
+                          final compact = headerConstraints.maxWidth < 460;
 
-                        final heading = Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'ORDERFLOW',
-                              style: TextStyle(
-                                color: _teal,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 3,
+                          final heading = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (_businessName == null ||
+                                        _businessName!.isEmpty)
+                                    ? 'ORDERFLOW'
+                                    : _businessName!.toUpperCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFF7FE0D3),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 2.5,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 9),
-                            Text(
-                              '$_greeting!',
-                              style: TextStyle(
-                                color: _navy,
-                                fontSize: compact ? 25 : 29,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.8,
+                              const SizedBox(height: 9),
+                              Text(
+                                '$_greeting!',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: compact ? 25 : 29,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.8,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 5),
-                            const Text(
-                              'Here is your business overview for today.',
-                              style: TextStyle(
-                                color: _muted,
-                                fontSize: 13,
+                              const SizedBox(height: 5),
+                              Text(
+                                'Here is your business today · $_today',
+                                style: const TextStyle(
+                                  color: Color(0xFFB8C4D3),
+                                  fontSize: 13,
+                                ),
                               ),
-                            ),
-                          ],
-                        );
+                            ],
+                          );
 
-                        final actions = Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _HeaderButton(
-                              icon: Icons.refresh_rounded,
-                              onTap: _refresh,
-                              tooltip: 'Refresh',
-                            ),
-                            const SizedBox(width: 10),
-                            _HeaderButton(
-                              icon: Icons.logout_rounded,
-                              onTap: () => Db.signOut(),
-                              tooltip: 'Log out',
-                            ),
-                          ],
-                        );
+                          final actions = Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _HeaderButton(
+                                icon: Icons.refresh_rounded,
+                                onTap: () {
+                                  _refresh();
+                                  _loadBusinessName();
+                                },
+                                tooltip: 'Refresh',
+                              ),
+                              const SizedBox(width: 10),
+                              _HeaderButton(
+                                icon: Icons.logout_rounded,
+                                onTap: () => Db.signOut(),
+                                tooltip: 'Log out',
+                              ),
+                            ],
+                          );
 
-                        if (compact) {
+                          final todayStats = Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              _HeroStat(
+                                icon: Icons.payments_outlined,
+                                label: "Today's sales",
+                                value: money.format(todaySales),
+                              ),
+                              _HeroStat(
+                                icon: Icons.receipt_long_outlined,
+                                label: "Today's orders",
+                                value: '${todayOrders.length}',
+                              ),
+                              _HeroStat(
+                                icon: Icons.notifications_active_outlined,
+                                label: 'New orders',
+                                value: '$newOrders',
+                                highlight: newOrders > 0,
+                              ),
+                            ],
+                          );
+
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              heading,
-                              const SizedBox(height: 16),
-                              actions,
+                              if (compact) ...[
+                                heading,
+                                const SizedBox(height: 16),
+                                actions,
+                              ] else
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: heading),
+                                    actions,
+                                  ],
+                                ),
+                              const SizedBox(height: 22),
+                              todayStats,
                             ],
                           );
-                        }
-
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(child: heading),
-                            actions,
-                          ],
-                        );
-                      },
+                        },
+                      ),
                     ),
 
                     const SizedBox(height: 32),
@@ -279,7 +355,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         _StatCard(
                           title: 'Orders to fulfil',
                           value: '${pendingOrders.length}',
-                          subtitle: 'Pending or processing',
+                          subtitle: 'Pending, processing or ready',
                           icon: Icons.local_shipping_rounded,
                           color: const Color(0xFFE69A36),
                           background: const Color(0xFFFFF5E7),
@@ -305,71 +381,156 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                     const SizedBox(height: 17),
 
-                    // SALES CHART
-                    _Panel(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
+                    // SALES CHART + NEEDS ATTENTION
+                    Builder(
+                      builder: (context) {
+                        final chart = _Panel(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  'Revenue overview',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: _navy,
+                              const Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Revenue overview',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                        color: _navy,
+                                      ),
+                                    ),
                                   ),
+                                  _Tag(
+                                    label: 'Last 7 days',
+                                    color: _teal,
+                                    background: Color(0xFFE6F6F2),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 7),
+                              const Text(
+                                'Daily revenue generated from your orders',
+                                style: TextStyle(
+                                  color: _muted,
+                                  fontSize: 12,
                                 ),
                               ),
-                              _Tag(
-                                label: 'Last 7 days',
-                                color: _teal,
-                                background: Color(0xFFE6F6F2),
+                              const SizedBox(height: 25),
+                              SizedBox(
+                                height: 190,
+                                width: double.infinity,
+                                child: _SalesChart(values: dailySales),
+                              ),
+                              const SizedBox(height: 15),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: List.generate(7, (i) {
+                                  final date = now.subtract(
+                                    Duration(days: 6 - i),
+                                  );
+                                  const days = [
+                                    'Mon',
+                                    'Tue',
+                                    'Wed',
+                                    'Thu',
+                                    'Fri',
+                                    'Sat',
+                                    'Sun'
+                                  ];
+                                  return Text(
+                                    days[date.weekday - 1],
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: _muted,
+                                    ),
+                                  );
+                                }),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 7),
-                          const Text(
-                            'Daily revenue generated from your orders',
-                            style: TextStyle(
-                              color: _muted,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const SizedBox(height: 25),
-                          SizedBox(
-                            height: 190,
-                            width: double.infinity,
-                            child: _SalesChart(values: dailySales),
-                          ),
-                          const SizedBox(height: 15),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: List.generate(7, (i) {
-                              final date = now.subtract(
-                                Duration(days: 6 - i),
-                              );
-                              const days = [
-                                'Mon',
-                                'Tue',
-                                'Wed',
-                                'Thu',
-                                'Fri',
-                                'Sat',
-                                'Sun'
-                              ];
-                              return Text(
-                                days[date.weekday - 1],
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: _muted,
+                        );
+
+                        final attention = _Panel(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const _PanelTitle(
+                                icon: Icons.flag_rounded,
+                                title: 'Needs attention',
+                                subtitle: 'What to handle next',
+                              ),
+                              const SizedBox(height: 18),
+                              if (newOrders +
+                                      preparingOrders +
+                                      readyOrders +
+                                      unpaidOrders.length +
+                                      lowStock.length ==
+                                  0)
+                                const _EmptyState(
+                                  icon: Icons.task_alt_rounded,
+                                  title: 'All caught up',
+                                  subtitle: 'Nothing needs your attention.',
+                                  success: true,
+                                )
+                              else ...[
+                                _AttentionRow(
+                                  icon: Icons.fiber_new_rounded,
+                                  label: 'New orders to accept',
+                                  count: newOrders,
+                                  color: const Color(0xFFE39A35),
                                 ),
-                              );
-                            }),
+                                _AttentionRow(
+                                  icon: Icons.inventory_rounded,
+                                  label: 'Orders being prepared',
+                                  count: preparingOrders,
+                                  color: const Color(0xFF5575D9),
+                                ),
+                                _AttentionRow(
+                                  icon: Icons.shopping_bag_rounded,
+                                  label: 'Ready for pickup / delivery',
+                                  count: readyOrders,
+                                  color: _teal,
+                                ),
+                                _AttentionRow(
+                                  icon: Icons.payments_rounded,
+                                  label: 'Unpaid or partly paid',
+                                  count: unpaidOrders.length,
+                                  color: const Color(0xFFD75E70),
+                                ),
+                                _AttentionRow(
+                                  icon: Icons.warning_amber_rounded,
+                                  label: 'Products low on stock',
+                                  count: lowStock.length,
+                                  color: const Color(0xFFCE762B),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                      ),
+                        );
+
+                        if (!wide) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              attention,
+                              const SizedBox(height: 20),
+                              chart,
+                            ],
+                          );
+                        }
+
+                        return IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(flex: 3, child: chart),
+                              const SizedBox(width: 20),
+                              Expanded(flex: 2, child: attention),
+                            ],
+                          ),
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 20),
@@ -632,7 +793,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                'Order #${order.id}',
+                                                '${order.invoiceNo} · '
+                                                '${order.customerName}',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
@@ -643,7 +805,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
-                                                '${order.createdAt.day}/${order.createdAt.month}/${order.createdAt.year}',
+                                                '${order.createdAt.day}/${order.createdAt.month}/${order.createdAt.year}'
+                                                '  ·  ${order.paymentStatus}',
                                                 style: const TextStyle(
                                                   color: _muted,
                                                   fontSize: 11,
@@ -726,6 +889,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return const Color(0xFF159B77);
       case 'processing':
         return const Color(0xFF5575D9);
+      case 'ready':
+        return const Color(0xFF0F8B83);
+      case 'shipped':
+        return const Color(0xFF7A5AF8);
       case 'pending':
         return const Color(0xFFE39A35);
       case 'cancelled':
@@ -1249,5 +1416,126 @@ class _SalesChartPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SalesChartPainter oldDelegate) {
     return oldDelegate.values != values;
+  }
+}
+
+/// Small white-on-navy figure in the dashboard header.
+class _HeroStat extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final bool highlight;
+
+  const _HeroStat({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.highlight = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 170),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      decoration: BoxDecoration(
+        color: highlight
+            ? const Color(0xFF0F8B83)
+            : Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: const Color(0xFF7FE0D3), size: 22),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Color(0xFFD4DEE9),
+                  fontSize: 11.5,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One line in the "Needs attention" panel.
+class _AttentionRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final int count;
+  final Color color;
+
+  const _AttentionRow({
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final active = count > 0;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? color.withValues(alpha: 0.07) : _background,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: active ? color : _muted),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: active ? _navy : _muted,
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+            Container(
+              constraints: const BoxConstraints(minWidth: 30),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(
+                color: active ? color : const Color(0xFFE4EAF1),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '$count',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: active ? Colors.white : _muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

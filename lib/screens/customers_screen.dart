@@ -5,14 +5,14 @@ import '../models.dart';
 import '../services/db.dart';
 import '../services/invoice.dart';
 import '../utils.dart';
-import 'orders_screen.dart';
 import '../widgets/customer_portal_invitation_button.dart';
+import 'orders_screen.dart';
 
-const Color _customerNavy = Color(0xFF172B4D);
-const Color _customerTeal = Color(0xFF0F9D8A);
-const Color _customerBackground = Color(0xFFF4F6FA);
+const Color _customerNavy = Color(0xFF14243A);
+const Color _customerTeal = Color(0xFF0F8B83);
+const Color _customerBackground = Color(0xFFF3F6FA);
 const Color _customerMuted = Color(0xFF8993A4);
-const Color _customerBorder = Color(0xFFEBEEF3);
+const Color _customerBorder = Color(0xFFE4EAF1);
 const Color _customerRed = Color(0xFFD75E70);
 
 class CustomersScreen extends StatefulWidget {
@@ -56,16 +56,87 @@ class _CustomersScreenState extends State<CustomersScreen> {
     await future;
   }
 
+  // ---- Possible duplicates (same phone number or same name) ----
+
+  /// Phone digits in one format: "+60 16-804 2794" and "0168042794"
+  /// both become "0168042794".
+  static String _phoneKey(String? phone) {
+    var digits = (phone ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('60')) digits = '0${digits.substring(2)}';
+    return digits.length >= 7 ? digits : '';
+  }
+
+  static bool _looksSame(Customer a, Customer b) {
+    final phoneA = _phoneKey(a.phone);
+    if (phoneA.isNotEmpty && phoneA == _phoneKey(b.phone)) return true;
+    final nameA = a.name.trim().toLowerCase();
+    return nameA.isNotEmpty && nameA == b.name.trim().toLowerCase();
+  }
+
+  /// Pairs of customers that look like the same person.
+  /// Two app accounts are always different people, so they are skipped.
+  List<List<Customer>> _duplicatePairs(List<Customer> customers) {
+    final pairs = <List<Customer>>[];
+    for (var i = 0; i < customers.length; i++) {
+      for (var j = i + 1; j < customers.length; j++) {
+        final a = customers[i];
+        final b = customers[j];
+        if (a.hasPortalAccount && b.hasPortalAccount) continue;
+        if (_looksSame(a, b)) pairs.add([a, b]);
+      }
+    }
+    return pairs;
+  }
+
+  Future<void> _reviewDuplicates(List<List<Customer>> pairs) async {
+    if (pairs.isEmpty) return;
+    final pair = pairs.first;
+
+    final keep = await showDialog<Customer>(
+      context: context,
+      builder: (dialogContext) => _MergeCustomersDialog(
+        first: pair[0],
+        second: pair[1],
+      ),
+    );
+
+    if (keep == null || !mounted) return;
+    final remove = keep.id == pair[0].id ? pair[1] : pair[0];
+
+    try {
+      await Db.mergeCustomers(keepId: keep.id, removeId: remove.id);
+      if (!mounted) return;
+      toast(context, 'Merged. All orders are now under ${keep.name}.');
+      await _reload();
+    } catch (e) {
+      if (mounted) toast(context, Db.errorMessage(e));
+    }
+  }
+
   Future<void> _openForm([Customer? customer]) async {
-    final saved = await showModalBottomSheet<bool>(
+    // Current list, for the live "already exists" check in the form
+    List<Customer> existing = const [];
+    try {
+      existing = await _customersFuture;
+    } catch (_) {}
+    if (!mounted) return;
+
+    final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _CustomerForm(customer: customer),
+      builder: (_) => _CustomerForm(customer: customer, existing: existing),
     );
 
-    if (saved == true && mounted) {
+    // "Open existing customer" was tapped in the form
+    if (result is Customer && mounted) {
+      await _openProfile(result);
+      return;
+    }
+
+    final saved = result == true;
+    if (saved && mounted) {
       await _reload();
       if (mounted) {
         toast(
@@ -283,6 +354,17 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     ),
                   ),
                 ),
+                if (_duplicatePairs(customers).isNotEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: _DuplicateBanner(
+                        pairs: _duplicatePairs(customers),
+                        onReview: () =>
+                            _reviewDuplicates(_duplicatePairs(customers)),
+                      ),
+                    ),
+                  ),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(18, 22, 18, 12),
                   sliver: SliverToBoxAdapter(
@@ -405,6 +487,12 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     await future;
   }
 
+  /// Keeps the profile at most 1100 px wide, centred.
+  double _sidePadding(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    return width > 1136 ? (width - 1100) / 2 : 18;
+  }
+
   Future<void> _openAllOrders() async {
     await Navigator.push(
       context,
@@ -459,9 +547,12 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
           }
 
           final orders = snapshot.data ?? const <Order>[];
-          final totalValue =
-              orders.fold<double>(0, (sum, order) => sum + order.total);
+          // Cancelled orders are not counted in the money totals
+          final totalValue = orders
+              .where((order) => order.status.toLowerCase() != 'cancelled')
+              .fold<double>(0, (sum, order) => sum + order.total);
           final openValue = orders
+              .where((order) => order.status.toLowerCase() != 'cancelled')
               .where((order) =>
                   order.paymentStatus.toLowerCase() == 'unpaid' ||
                   order.paymentStatus.toLowerCase() == 'partial')
@@ -476,113 +567,30 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
             color: _customerTeal,
             onRefresh: _reload,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+              // Centred, max 1100 px wide on big screens
+              padding: EdgeInsets.fromLTRB(
+                _sidePadding(context),
+                8,
+                _sidePadding(context),
+                32,
+              ),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [_customerNavy, Color(0xFF254B70)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(21),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x17172B4D),
-                        blurRadius: 18,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
+                _CustomerHero(customer: customer, initial: initial),
+                if (customer.portalUserId == null) ...[
+                  const SizedBox(height: 12),
+                  CustomerPortalInvitationButton(
+                    customerId: customer.id,
+                    customerName: customer.name,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 58,
-                            height: 58,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(17),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.2),
-                              ),
-                            ),
-                            child: Text(
-                              initial,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 25,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  customer.name,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  customer.channel,
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(
-                            Icons.verified_user_outlined,
-                            color: Color(0xFF8BE2D0),
-                            size: 23,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      _ProfileContactLine(
-                        icon: Icons.phone_outlined,
-                        value: (customer.phone ?? '').trim().isEmpty
-                            ? 'No phone number'
-                            : customer.phone!.trim(),
-                      ),
-                      const SizedBox(height: 10),
-                      _ProfileContactLine(
-                        icon: Icons.location_on_outlined,
-                        value: (customer.address ?? '').trim().isEmpty
-                            ? 'No address added'
-                            : customer.address!.trim(),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                CustomerPortalInvitationButton(
-                  customerId: customer.id,
-                  customerName: customer.name,
-                ),
-                const SizedBox(height: 18),
+                ],
+                const SizedBox(height: 22),
                 const _ProfileSectionTitle(
                   title: 'Customer performance',
                   subtitle: 'Summary based on this customer’s orders',
                 ),
-                const SizedBox(height: 11),
+                const SizedBox(height: 12),
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 520;
                     final cards = [
                       _MetricCard(
                         title: 'Total orders',
@@ -597,7 +605,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                         color: _customerTeal,
                       ),
                       _MetricCard(
-                        title: 'Unpaid / partial order value',
+                        title: 'Unpaid / partial value',
                         value: money.format(openValue),
                         icon: Icons.pending_actions_rounded,
                         color: const Color(0xFFD58A36),
@@ -610,33 +618,27 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                       ),
                     ];
 
-                    if (wide) {
-                      return GridView.count(
-                        crossAxisCount: 2,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing: 10,
-                        crossAxisSpacing: 10,
-                        childAspectRatio: 2.8,
-                        children: cards,
-                      );
-                    }
+                    // 4 in a row on wide screens, 2 x 2 otherwise.
+                    // Cards size to their content (no tall empty boxes).
+                    final perRow = constraints.maxWidth >= 760 ? 4 : 2;
+
                     return Column(
                       children: [
-                        for (var i = 0; i < cards.length; i += 2)
+                        for (var i = 0; i < cards.length; i += perRow)
                           Padding(
                             padding: EdgeInsets.only(
-                              bottom: i + 2 < cards.length ? 10 : 0,
+                              bottom: i + perRow < cards.length ? 12 : 0,
                             ),
                             child: Row(
                               children: [
-                                Expanded(child: cards[i]),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: i + 1 < cards.length
-                                      ? cards[i + 1]
-                                      : const SizedBox.shrink(),
-                                ),
+                                for (var k = 0; k < perRow; k++) ...[
+                                  if (k > 0) const SizedBox(width: 12),
+                                  Expanded(
+                                    child: i + k < cards.length
+                                        ? cards[i + k]
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -645,34 +647,25 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                   },
                 ),
                 const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF7E8),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFF3E4C4)),
-                  ),
-                  child: const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        color: Color(0xFFAA762D),
-                        size: 17,
-                      ),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Unpaid / partial order value is the full value of those orders, not the remaining amount owed. Exact balances are not stored in the current order model.',
-                          style: TextStyle(
-                            color: Color(0xFF795B2D),
-                            fontSize: 10,
-                            height: 1.45,
-                          ),
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      color: _customerMuted,
+                      size: 15,
+                    ),
+                    SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Unpaid / partial value is the full value of those '
+                        'orders, not the remaining balance.',
+                        style: TextStyle(
+                          color: _customerMuted,
+                          fontSize: 11.5,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 24),
                 Row(
@@ -949,51 +942,200 @@ class _MetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _customerBorder),
       ),
       child: Row(
         children: [
           Container(
-            width: 36,
-            height: 36,
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: color, size: 18),
+            child: Icon(icon, color: color, size: 21),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _customerMuted,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w600,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    value,
+                    style: const TextStyle(
+                      color: _customerNavy,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
-                  value,
+                  title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: _customerNavy,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
+                    color: _customerMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Navy header of the owner's customer profile: picture letter, name,
+/// channel, portal status, contact details and the invite button.
+class _CustomerHero extends StatelessWidget {
+  final Customer customer;
+  final String initial;
+
+  const _CustomerHero({required this.customer, required this.initial});
+
+  @override
+  Widget build(BuildContext context) {
+    final linked = customer.portalUserId != null;
+    final phone = (customer.phone ?? '').trim();
+    final address = (customer.address ?? '').trim();
+
+    final identity = Row(
+      children: [
+        Container(
+          width: 64,
+          height: 64,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+          ),
+          child: Text(
+            initial,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 27,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                customer.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _heroChip(Icons.campaign_outlined, customer.channel),
+                  _heroChip(
+                    linked
+                        ? Icons.verified_user_outlined
+                        : Icons.person_off_outlined,
+                    linked ? 'Has an app account' : 'No app account yet',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final contact = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ProfileContactLine(
+          icon: Icons.phone_outlined,
+          value: phone.isEmpty ? 'No phone number' : phone,
+        ),
+        const SizedBox(height: 10),
+        _ProfileContactLine(
+          icon: Icons.location_on_outlined,
+          value: address.isEmpty ? 'No address added' : address,
+        ),
+      ],
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF14243A), Color(0xFF1E4A5F)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 720;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (wide)
+                Row(
+                  children: [
+                    Expanded(flex: 3, child: identity),
+                    const SizedBox(width: 20),
+                    Expanded(flex: 2, child: contact),
+                  ],
+                )
+              else ...[
+                identity,
+                const SizedBox(height: 18),
+                contact,
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _heroChip(IconData icon, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: const Color(0xFF8BE2D0)),
+          const SizedBox(width: 5),
+          Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -1545,7 +1687,10 @@ class _CustomerMessage extends StatelessWidget {
 class _CustomerForm extends StatefulWidget {
   final Customer? customer;
 
-  const _CustomerForm({this.customer});
+  /// Customers already in the list (for the live duplicate check).
+  final List<Customer> existing;
+
+  const _CustomerForm({this.customer, this.existing = const []});
 
   @override
   State<_CustomerForm> createState() => _CustomerFormState();
@@ -1572,6 +1717,71 @@ class _CustomerFormState extends State<_CustomerForm> {
     _channel = channels.contains(widget.customer?.channel)
         ? widget.customer!.channel
         : channels.first;
+
+    // Re-check for duplicates on every key press
+    _nameController.addListener(_onTyping);
+    _phoneController.addListener(_onTyping);
+  }
+
+  void _onTyping() {
+    if (mounted) setState(() {});
+  }
+
+  /// Another customer (not the one being edited) with this name.
+  Customer? get _sameName {
+    final name = _nameController.text.trim().toLowerCase();
+    if (name.isEmpty) return null;
+    for (final c in widget.existing) {
+      if (c.id == widget.customer?.id) continue;
+      if (c.name.trim().toLowerCase() == name) return c;
+    }
+    return null;
+  }
+
+  /// Another customer with this phone number (+60 / 0 count as same).
+  Customer? get _samePhone {
+    final key = _CustomersScreenState._phoneKey(_phoneController.text);
+    if (key.isEmpty) return null;
+    for (final c in widget.existing) {
+      if (c.id == widget.customer?.id) continue;
+      if (_CustomersScreenState._phoneKey(c.phone) == key) return c;
+    }
+    return null;
+  }
+
+  /// Orange box under a field: "Already exists" + Open button.
+  Widget _existsWarning(Customer match, String what) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF4F2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF3C3BB)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 18,
+            color: _customerRed,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '$what already exists: ${match.name}'
+              '${(match.phone ?? '').isEmpty ? '' : ' · ${match.phone}'}. '
+              'Open that customer, or use a different ${what.toLowerCase()}.',
+              style: const TextStyle(color: Color(0xFF8A2E22), fontSize: 12),
+            ),
+          ),
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context, match),
+            child: const Text('Open'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1584,6 +1794,7 @@ class _CustomerFormState extends State<_CustomerForm> {
 
   Future<void> _save() async {
     if (_saving || !_formKey.currentState!.validate()) return;
+    if (_sameName != null || _samePhone != null) return; // shown in form
 
     setState(() => _saving = true);
 
@@ -1698,6 +1909,7 @@ class _CustomerFormState extends State<_CustomerForm> {
                     return null;
                   },
                 ),
+                if (_sameName != null) _existsWarning(_sameName!, 'Name'),
                 const SizedBox(height: 17),
                 const _CustomerFormLabel('Phone number'),
                 const SizedBox(height: 7),
@@ -1716,6 +1928,8 @@ class _CustomerFormState extends State<_CustomerForm> {
                     return null;
                   },
                 ),
+                if (_samePhone != null)
+                  _existsWarning(_samePhone!, 'Phone number'),
                 const SizedBox(height: 17),
                 const _CustomerFormLabel('Address'),
                 const SizedBox(height: 7),
@@ -1763,7 +1977,10 @@ class _CustomerFormState extends State<_CustomerForm> {
                   width: double.infinity,
                   height: 49,
                   child: FilledButton.icon(
-                    onPressed: _saving ? null : _save,
+                    onPressed:
+                        _saving || _sameName != null || _samePhone != null
+                            ? null
+                            : _save,
                     style: FilledButton.styleFrom(
                       backgroundColor: _customerNavy,
                       foregroundColor: Colors.white,
@@ -1843,6 +2060,193 @@ class _CustomerFormLabel extends StatelessWidget {
         fontSize: 12,
         fontWeight: FontWeight.w700,
       ),
+    );
+  }
+}
+
+/// Orange banner: "Dawood may be added twice" + Review button.
+class _DuplicateBanner extends StatelessWidget {
+  final List<List<Customer>> pairs;
+  final VoidCallback onReview;
+
+  const _DuplicateBanner({required this.pairs, required this.onReview});
+
+  @override
+  Widget build(BuildContext context) {
+    final names = pairs.map((p) => p[0].name).toSet().join(', ');
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7EB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFF5D7A8)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.people_alt_outlined, color: Color(0xFFCE762B)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  pairs.length == 1
+                      ? 'Possible duplicate customer'
+                      : '${pairs.length} possible duplicates',
+                  style: const TextStyle(
+                    color: _customerNavy,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$names may be in your list twice (same name or phone). '
+                  'Merge them to keep all orders in one place.',
+                  style: const TextStyle(
+                    color: Color(0xFF7A5A2E),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          FilledButton(
+            onPressed: onReview,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFCE762B),
+            ),
+            child: const Text('Review'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows two customers side by side; the owner picks which one to keep.
+/// Returns the customer to keep (or null if cancelled).
+class _MergeCustomersDialog extends StatelessWidget {
+  final Customer first;
+  final Customer second;
+
+  const _MergeCustomersDialog({required this.first, required this.second});
+
+  @override
+  Widget build(BuildContext context) {
+    // Suggest keeping the one with an app account
+    final suggested =
+        second.hasPortalAccount && !first.hasPortalAccount ? second : first;
+
+    Widget option(Customer c) {
+      final isSuggested = c.id == suggested.id;
+
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isSuggested ? const Color(0xFFF0FAF8) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSuggested ? const Color(0xFFB8E3DC) : _customerBorder,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              c.name,
+              style: const TextStyle(
+                color: _customerNavy,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Phone: ${(c.phone ?? '').isEmpty ? '-' : c.phone}',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            Text(
+              'Address: ${(c.address ?? '').isEmpty ? '-' : c.address}',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            Text(
+              'Channel: ${c.channel}',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              c.hasPortalAccount ? '✓ Has an app account' : 'No app account',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: c.hasPortalAccount ? _customerTeal : _customerMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: isSuggested
+                  ? FilledButton(
+                      onPressed: () => Navigator.pop(context, c),
+                      child: const Text('Keep this one'),
+                    )
+                  : OutlinedButton(
+                      onPressed: () => Navigator.pop(context, c),
+                      child: const Text('Keep this one'),
+                    ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return AlertDialog(
+      icon: const Icon(Icons.merge_type_rounded, color: _customerTeal),
+      title: const Text('Same customer?'),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'If these are the same person, choose the record to keep. '
+                'All orders move to it and the other one is removed. '
+                'Empty phone or address is filled in from the other record.',
+                style: TextStyle(color: _customerMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              // Side by side on wide screens, one under the other on phones
+              if (MediaQuery.sizeOf(context).width < 640)
+                Column(
+                  children: [
+                    option(first),
+                    const SizedBox(height: 10),
+                    option(second),
+                  ],
+                )
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: option(first)),
+                    const SizedBox(width: 10),
+                    Expanded(child: option(second)),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Not the same person'),
+        ),
+      ],
     );
   }
 }

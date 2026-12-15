@@ -2,15 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/db.dart';
-import '../services/images.dart';
 import '../utils.dart';
 
-/// Owner: business name, shop join code and all invitations.
+/// Owner: invite customers and manage invitations.
 ///
-/// - Shop code: anyone with it can join this shop as a customer.
 /// - Invite someone new: a single-use code for one person who is
 ///   not in the customer list yet.
 /// - Existing customers are invited from their customer profile.
+/// - The shop code, logo and delivery options are on Shop settings.
 class InvitationsScreen extends StatefulWidget {
   const InvitationsScreen({super.key});
 
@@ -32,59 +31,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
   /// Invitation list filter: all, pending, used, revoked or expired.
   String _filter = 'all';
 
-  // Pickup & delivery settings (edited here, saved with one button)
-  bool _pickupEnabled = true;
-  bool _deliveryEnabled = false;
-  final TextEditingController _feeController = TextEditingController();
-  final TextEditingController _pickupAddressController =
-      TextEditingController();
-  bool _savingDelivery = false;
-
-  @override
-  void dispose() {
-    _feeController.dispose();
-    _pickupAddressController.dispose();
-    super.dispose();
-  }
-
-  void _applyDeliverySettings(Map<String, dynamic> business) {
-    _pickupEnabled = business['pickup_enabled'] != false;
-    _deliveryEnabled = business['delivery_enabled'] == true;
-    final fee = (business['delivery_fee'] as num?)?.toDouble() ?? 0;
-    _feeController.text = fee.toStringAsFixed(2);
-    _pickupAddressController.text =
-        (business['pickup_address'] ?? '').toString();
-  }
-
-  Future<void> _saveDelivery() async {
-    final fee = double.tryParse(_feeController.text.trim());
-
-    if (!_pickupEnabled && !_deliveryEnabled) {
-      toast(context, 'Turn on pickup, delivery or both.');
-      return;
-    }
-    if (fee == null || fee < 0 || fee > 1000) {
-      toast(context, 'Enter a delivery fee between RM 0 and RM 1000.');
-      return;
-    }
-
-    setState(() => _savingDelivery = true);
-
-    try {
-      await Db.updateMyBusinessDelivery(
-        pickupEnabled: _pickupEnabled,
-        deliveryEnabled: _deliveryEnabled,
-        deliveryFee: fee,
-        pickupAddress: _pickupAddressController.text.trim(),
-      );
-      if (mounted) toast(context, 'Pickup & delivery settings saved');
-    } catch (e) {
-      if (mounted) toast(context, Db.errorMessage(e));
-    } finally {
-      if (mounted) setState(() => _savingDelivery = false);
-    }
-  }
-
   @override
   void initState() {
     super.initState();
@@ -100,7 +46,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
 
       setState(() {
         _business = business;
-        _applyDeliverySettings(business);
         _invitations = invitations;
         _loading = false;
         _error = null;
@@ -140,137 +85,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  // ---- Business name ----
-
-  Future<void> _editBusinessName() async {
-    final controller = TextEditingController(
-      text: (_business?['name'] ?? '').toString(),
-    );
-
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Business name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 80,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            hintText: 'e.g. Ema Bakery',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-
-    // The controller is not disposed here on purpose: the dialog may
-    // still be animating closed. It is freed automatically.
-
-    if (newName == null || newName.isEmpty) return;
-
-    await _run(() async {
-      await Db.updateMyBusiness(newName);
-      if (mounted) toast(context, 'Business name saved');
-      await _load();
-    });
-  }
-
-  // ---- Shop logo ----
-
-  Future<void> _changeLogo() async {
-    final image = await ImageService.pick(context, maxSize: 600);
-    if (image == null || !mounted) return;
-
-    await _run(() async {
-      final newPath = await ImageService.upload('logo', image);
-
-      try {
-        final oldPath = await Db.updateMyBusinessLogo(newPath);
-        await ImageService.delete(oldPath);
-      } catch (e) {
-        await ImageService.delete(newPath); // don't keep an unused file
-        rethrow;
-      }
-
-      if (mounted) toast(context, 'Shop logo updated');
-      await _load();
-    });
-  }
-
-  Future<void> _removeLogo() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove shop logo?'),
-        content: const Text('Customers will see a plain shop icon instead.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep logo'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    await _run(() async {
-      final oldPath = await Db.updateMyBusinessLogo(null);
-      await ImageService.delete(oldPath);
-      if (mounted) toast(context, 'Shop logo removed');
-      await _load();
-    });
-  }
-
-  // ---- Shop code ----
-
-  Future<void> _regenerateCode() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Make a new shop code?'),
-        content: const Text(
-          'The current code will stop working. Customers who already '
-          'joined are not affected.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep current code'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Make new code'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    await _run(() async {
-      await Db.regenerateJoinCode();
-      if (mounted) toast(context, 'New shop code created');
-      await _load();
-    });
   }
 
   // ---- Invite someone new ----
@@ -551,9 +365,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
             ],
           ),
           const SizedBox(height: 22),
-          _buildShopCodeCard(),
-          const SizedBox(height: 16),
-          _buildDeliveryCard(),
+          _buildShopCodeHint(),
           const SizedBox(height: 16),
           _buildInviteNewCard(),
           const SizedBox(height: 28),
@@ -598,226 +410,52 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
     );
   }
 
-  Widget _buildShopCodeCard() {
-    final name = (_business?['name'] ?? '').toString();
+  /// Small reminder of the shop code (managed on Shop settings).
+  Widget _buildShopCodeHint() {
     final code = (_business?['join_code'] ?? '').toString();
-    final logoPath = _business?['logo_path'] as String?;
 
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF14243A), Color(0xFF1E4A5F)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Tooltip(
-                message: logoPath == null ? 'No logo yet' : 'View shop logo',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  // Tapping only SHOWS the logo; changing it is a button.
-                  onTap: logoPath == null
-                      ? null
-                      : () => showImagePreview(
-                            context,
-                            path: logoPath,
-                            title: name,
-                          ),
-                  child: StoredImage(
-                    path: logoPath,
-                    width: 56,
-                    height: 56,
-                    radius: 14,
-                    fit: BoxFit.contain,
-                    placeholderIcon: Icons.storefront_outlined,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _busy ? null : _editBusinessName,
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('Rename'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'SHOP CODE',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.4,
-            ),
-          ),
-          const SizedBox(height: 6),
-          SelectableText(
-            code,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 34,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 6,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Anyone with this code can create a customer account and '
-            'order from your shop. Share it on WhatsApp, Instagram or '
-            'your receipts.',
-            style: TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : () => _copy(code, 'Shop code'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: Colors.white,
-                ),
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                label: const Text('Copy code'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _changeLogo,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white38),
-                ),
-                icon: const Icon(Icons.image_outlined, size: 18),
-                label: Text(logoPath == null ? 'Add logo' : 'Change logo'),
-              ),
-              if (logoPath != null)
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _removeLogo,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFFFB4B4),
-                    side: const BorderSide(color: Color(0x80FFB4B4)),
-                  ),
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Remove logo'),
-                ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _regenerateCode,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white38),
-                ),
-                icon: const Icon(Icons.autorenew_rounded, size: 18),
-                label: const Text('New code'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDeliveryCard() {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            const Row(
-              children: [
-                Icon(Icons.local_shipping_outlined, color: _teal),
-                SizedBox(width: 10),
-                Text(
-                  'Pickup & delivery',
-                  style: TextStyle(
-                    color: _navy,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+            const Icon(Icons.qr_code_2_rounded, color: _teal, size: 30),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Easiest way: share your shop code',
+                    style: TextStyle(
+                      color: _navy,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Choose how customers receive their orders. The delivery fee '
-              'is added to the order total by the server.',
-              style: TextStyle(color: _muted, fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _pickupEnabled,
-              onChanged: _savingDelivery
-                  ? null
-                  : (v) => setState(() => _pickupEnabled = v),
-              title: const Text('Pickup from the shop'),
-              subtitle: const Text('Customers collect their order'),
-            ),
-            if (_pickupEnabled)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: TextField(
-                  controller: _pickupAddressController,
-                  enabled: !_savingDelivery,
-                  maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: 'Pickup address (shown to customers)',
-                    prefixIcon: Icon(Icons.storefront_outlined),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Anyone with $code can join and order. '
+                    'Change it on Shop settings.',
+                    style: const TextStyle(color: _muted, fontSize: 13),
                   ),
-                ),
+                ],
               ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _deliveryEnabled,
-              onChanged: _savingDelivery
-                  ? null
-                  : (v) => setState(() => _deliveryEnabled = v),
-              title: const Text('Delivery'),
-              subtitle: const Text('You deliver to the customer\'s address'),
             ),
-            if (_deliveryEnabled)
-              TextField(
-                controller: _feeController,
-                enabled: !_savingDelivery,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Delivery fee',
-                  prefixText: 'RM ',
-                  prefixIcon: Icon(Icons.payments_outlined),
-                  helperText: 'Use 0.00 for free delivery',
-                ),
+            const SizedBox(width: 10),
+            Text(
+              code,
+              style: const TextStyle(
+                color: _navy,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 3,
               ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: _savingDelivery ? null : _saveDelivery,
-              icon: _savingDelivery
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.save_outlined),
-              label: const Text('Save settings'),
+            ),
+            const SizedBox(width: 6),
+            IconButton(
+              tooltip: 'Copy shop code',
+              onPressed: _busy ? null : () => _copy(code, 'Shop code'),
+              icon: const Icon(Icons.copy_rounded),
             ),
           ],
         ),

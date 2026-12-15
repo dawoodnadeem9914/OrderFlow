@@ -9,6 +9,7 @@ import 'screens/customer_portal_screen.dart';
 const Color _navy = Color(0xFF172B4D);
 const Color _teal = Color(0xFF0F9D8A);
 const Color _background = Color(0xFFF4F6FA);
+const Color _border = Color(0xFFE4EAF1);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -114,6 +115,8 @@ class OrderFlowApp extends StatelessWidget {
         ),
         snackBarTheme: SnackBarThemeData(
           behavior: SnackBarBehavior.floating,
+          // Small message box instead of a bar across the whole screen
+          width: 420,
           backgroundColor: _navy,
           contentTextStyle: const TextStyle(
             color: Colors.white,
@@ -121,6 +124,92 @@ class OrderFlowApp extends StatelessWidget {
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+
+        // ---- Design A: one look for every screen ----
+
+        // White cards with a thin border (no grey/green tint).
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: _border),
+          ),
+        ),
+
+        // Main action buttons are teal.
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: _teal,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: const Color(0xFFD5DDE7),
+            disabledForegroundColor: Colors.white,
+            minimumSize: const Size(48, 46),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            textStyle: const TextStyle(fontWeight: FontWeight.w700),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+
+        chipTheme: ChipThemeData(
+          backgroundColor: Colors.white,
+          selectedColor: _navy,
+          secondarySelectedColor: _navy,
+          checkmarkColor: Colors.white,
+          side: const BorderSide(color: Color(0xFFD5DDE7)),
+          labelStyle: const TextStyle(
+            color: _navy,
+            fontWeight: FontWeight.w600,
+          ),
+          secondaryLabelStyle: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
+
+        dialogTheme: DialogThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
+
+        bottomSheetTheme: const BottomSheetThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+        ),
+
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: const Color(0xFFE6F6F2),
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (states) => TextStyle(
+              fontSize: 12,
+              fontWeight: states.contains(WidgetState.selected)
+                  ? FontWeight.w700
+                  : FontWeight.w500,
+              color: states.contains(WidgetState.selected)
+                  ? _teal
+                  : const Color(0xFF5A6B80),
+            ),
+          ),
+          iconTheme: WidgetStateProperty.resolveWith(
+            (states) => IconThemeData(
+              color: states.contains(WidgetState.selected)
+                  ? _teal
+                  : const Color(0xFF5A6B80),
+            ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@ import 'notifications_screen.dart';
 import 'orders_screen.dart';
 import 'products_screen.dart';
 import 'reports_screen.dart';
+import 'shop_settings_screen.dart';
 import 'stock_history_screen.dart';
 
 const Color _navy = Color(0xFF172B4D);
@@ -37,12 +38,16 @@ class _HomeShellState extends State<HomeShell> {
     StockHistoryScreen(key: _stockHistoryKey),
     const ReportsScreen(),
     const CustomersScreen(),
+    const ShopSettingsScreen(),
     const InvitationsScreen(),
     const NotificationsScreen(showAppBar: false),
   ];
 
+  /// First "shop" item (a divider is drawn above it in the side menu).
+  static const _shopSectionIndex = 7;
+
   /// Index of the Notifications page in [_pages] / [_items].
-  static const _notificationsIndex = 8;
+  static const _notificationsIndex = 9;
 
   /// Live unread count for the badge.
   final UnreadNotificationsCounter _unread = UnreadNotificationsCounter();
@@ -118,6 +123,11 @@ class _HomeShellState extends State<HomeShell> {
       label: 'Customers',
       icon: Icons.people_outline_rounded,
       selectedIcon: Icons.people_rounded,
+    ),
+    _NavigationItem(
+      label: 'Shop settings',
+      icon: Icons.storefront_outlined,
+      selectedIcon: Icons.storefront_rounded,
     ),
     _NavigationItem(
       label: 'Invitations',
@@ -205,7 +215,7 @@ class _HomeShellState extends State<HomeShell> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (sheetContext) {
-        const moreItems = [2, 4, 5, 6, 7, _notificationsIndex];
+        const moreItems = [2, 4, 5, 6, 7, 8, _notificationsIndex];
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -380,7 +390,29 @@ class _HomeShellState extends State<HomeShell> {
               padding: EdgeInsets.zero,
               itemCount: _items.length,
               itemBuilder: (context, index) {
-                return _buildSidebarItem(index);
+                if (index != _shopSectionIndex) {
+                  return _buildSidebarItem(index);
+                }
+
+                // Divider + label between business pages and shop pages
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(25, 14, 25, 8),
+                      child: Text(
+                        'SHOP',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: _muted,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                    ),
+                    _buildSidebarItem(index),
+                  ],
+                );
               },
             ),
           ),

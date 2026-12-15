@@ -33,6 +33,36 @@ class Db {
     }
   }
 
+  /// Sign-up: is this email / phone already used by another account?
+  /// Returns {'email_taken': bool, 'phone_taken': bool}.
+  static Future<Map<String, bool>> signupCheck({
+    required String email,
+    required String phone,
+  }) async {
+    final result = await _c.rpc(
+      'signup_check',
+      params: {'p_email': email, 'p_phone': phone},
+    );
+    final row = (result as List).isEmpty
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.from(result.first as Map);
+    return {
+      'email_taken': row['email_taken'] == true,
+      'phone_taken': row['phone_taken'] == true,
+    };
+  }
+
+  /// Owner: merge two records of the same person. Orders move to
+  /// [keepId]; [removeId] is deleted (checked on the server).
+  static Future<void> mergeCustomers({
+    required String keepId,
+    required String removeId,
+  }) =>
+      _c.rpc(
+        'merge_customers',
+        params: {'p_keep_id': keepId, 'p_remove_id': removeId},
+      );
+
   static Future<void> deleteCustomer(String id) =>
       _c.from('customers').delete().eq('id', id);
 
@@ -270,6 +300,65 @@ class Db {
 
   // ---- Customer Portal: Products ----
 
+  /// Shops a customer can order from (listed shops + shops they joined).
+  static Future<List<Map<String, dynamic>>> marketplaceShops() async {
+    final result = await _c.rpc('marketplace_shops');
+    return (result as List)
+        .map<Map<String, dynamic>>((row) => Map<String, dynamic>.from(row))
+        .toList();
+  }
+
+  /// Owner: show or hide the shop in the customer marketplace.
+  static Future<void> updateMyBusinessMarketplace(bool listed) => _c.rpc(
+        'update_my_business_marketplace',
+        params: {'p_listed': listed},
+      );
+
+  // ---- Customer: saved cart (kept in the database) ----
+
+  /// My saved cart: product id -> quantity.
+  static Future<Map<String, int>> savedCart() async {
+    final rows = await _c.from('customer_cart_items').select(
+          'product_id, quantity',
+        );
+    return {
+      for (final row in rows)
+        row['product_id'].toString(): (row['quantity'] as num).toInt(),
+    };
+  }
+
+  /// Saves the whole cart: adds/updates every item and removes the rest.
+  static Future<void> saveCart(Map<String, int> cart) async {
+    final userId = _c.auth.currentUser?.id;
+    if (userId == null) return;
+
+    final items = cart.entries.where((e) => e.value > 0).toList();
+
+    if (items.isNotEmpty) {
+      await _c.from('customer_cart_items').upsert(
+            items
+                .map((e) => {
+                      'user_id': userId,
+                      'product_id': e.key,
+                      'quantity': e.value > 999 ? 999 : e.value,
+                      'updated_at': DateTime.now().toUtc().toIso8601String(),
+                    })
+                .toList(),
+            onConflict: 'user_id,product_id',
+          );
+    }
+
+    var query = _c.from('customer_cart_items').delete().eq('user_id', userId);
+    if (items.isNotEmpty) {
+      query = query.not(
+        'product_id',
+        'in',
+        '(${items.map((e) => e.key).join(',')})',
+      );
+    }
+    await query;
+  }
+
   static Future<List<Product>> customerProducts() async {
     final r = await _c.from('products').select().order('name');
     return r.map<Product>((e) => Product.fromMap(e)).toList();
@@ -409,6 +498,7 @@ class Db {
     required List<Map<String, dynamic>> items,
     String fulfillment = 'pickup',
     String? deliveryAddress,
+    String? sellerId,
   }) async {
     final result = await _c.rpc(
       'customer_checkout',
@@ -418,10 +508,33 @@ class Db {
         'p_items': items,
         'p_fulfillment': fulfillment,
         'p_delivery_address': deliveryAddress,
+        'p_seller_user_id': sellerId,
       },
     );
 
     return result.toString();
+  }
+
+  /// One checkout for a cart with many shops. The server makes one order
+  /// per shop (all or nothing) and returns the new order ids.
+  /// Each entry of [orders]: seller_user_id, fulfillment, items.
+  static Future<List<String>> customerCheckoutAll({
+    required String paymentMethod,
+    String? notes,
+    String? deliveryAddress,
+    required List<Map<String, dynamic>> orders,
+  }) async {
+    final result = await _c.rpc(
+      'customer_checkout_all',
+      params: {
+        'p_payment_method': paymentMethod,
+        'p_notes': notes,
+        'p_delivery_address': deliveryAddress,
+        'p_orders': orders,
+      },
+    );
+
+    return (result as List).map((id) => id.toString()).toList();
   }
 
   // ---- Notifications (owner and customer) ----
