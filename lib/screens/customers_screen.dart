@@ -6,6 +6,7 @@ import '../services/db.dart';
 import '../services/invoice.dart';
 import '../utils.dart';
 import 'orders_screen.dart';
+import '../widgets/customer_portal_invitation_button.dart';
 
 const Color _customerNavy = Color(0xFF172B4D);
 const Color _customerTeal = Color(0xFF0F9D8A);
@@ -567,6 +568,11 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(height: 18),
+                CustomerPortalInvitationButton(
+                  customerId: customer.id,
+                  customerName: customer.name,
                 ),
                 const SizedBox(height: 18),
                 const _ProfileSectionTitle(

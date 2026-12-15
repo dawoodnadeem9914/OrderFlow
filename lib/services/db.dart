@@ -60,6 +60,24 @@ class Db {
     return result.toString();
   }
 
+  /// Returns the business customer record linked to the signed-in
+  /// customer account, or null if no invitation has been accepted yet.
+  static Future<Map<String, dynamic>?> myCustomerProfile() async {
+    final result = await _c.rpc('my_customer_profile');
+    final rows = result as List;
+
+    if (rows.isEmpty) return null;
+
+    return Map<String, dynamic>.from(rows.first as Map);
+  }
+
+  /// Turns a Supabase error into a short message for the user.
+  static String errorMessage(Object error) {
+    if (error is PostgrestException) return error.message;
+    if (error is AuthException) return error.message;
+    return error.toString();
+  }
+
   // ---- Products (Owner) ----
 
   static Future<List<Product>> products() async {
