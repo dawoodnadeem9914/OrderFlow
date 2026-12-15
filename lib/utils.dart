@@ -4,7 +4,13 @@ import 'package:intl/intl.dart';
 final money = NumberFormat.currency(symbol: 'RM ', decimalDigits: 2);
 final dateFmt = DateFormat('d MMM yyyy, h:mm a');
 
-const orderStatuses = ['pending', 'processing', 'shipped', 'completed'];
+const orderStatuses = [
+  'pending',
+  'processing',
+  'ready',
+  'shipped',
+  'completed',
+];
 const paymentStatuses = ['unpaid', 'partial', 'paid'];
 const paymentMethods = ['cash', 'bank transfer', 'e-wallet', 'card'];
 const channels = [
@@ -26,6 +32,8 @@ Color statusColor(String s) {
     case 'processing':
     case 'partial':
       return Colors.blue;
+    case 'ready':
+      return Colors.teal;
     case 'shipped':
       return Colors.purple;
     default:

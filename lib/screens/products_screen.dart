@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../services/db.dart';
+import '../services/images.dart';
 import '../utils.dart';
 
 const Color _productNavy = Color(0xFF172B4D);
@@ -136,6 +137,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     try {
       await Db.deleteProduct(product.id);
+      // Remove the product photo from storage too (no unused files).
+      await ImageService.delete(product.imagePath);
       if (!mounted) return;
       await _reload();
       if (mounted) toast(context, 'Product deleted successfully.');
@@ -146,7 +149,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   List<Product> _filteredProducts(List<Product> products) {
     return products.where((product) {
-      final matchesSearch = product.name.toLowerCase().contains(_search);
+      final matchesSearch = product.name.toLowerCase().contains(_search) ||
+          (product.category ?? '').toLowerCase().contains(_search);
       final matchesFilter = switch (_filter) {
         _ProductFilter.all => true,
         _ProductFilter.inStock => product.stock > 5,
@@ -735,7 +739,33 @@ class _ProductCard extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              const Spacer(),
+              if ((product.category ?? '').isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  product.category!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _productMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              // The product photo fills the free space in the card.
+              Expanded(
+                child: product.imagePath == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: StoredImage(
+                          path: product.imagePath,
+                          width: double.infinity,
+                          fit: BoxFit.contain,
+                          placeholderIcon: Icons.inventory_2_outlined,
+                        ),
+                      ),
+              ),
               Text(
                 money.format(product.price),
                 maxLines: 1,
@@ -869,7 +899,16 @@ class _ProductFormState extends State<_ProductForm> {
   late final TextEditingController _nameController;
   late final TextEditingController _priceController;
   late final TextEditingController _stockController;
+  late final TextEditingController _descriptionController;
+  late final TextEditingController _categoryController;
   bool _saving = false;
+
+  // Photo: a newly picked image, or a request to remove the current one.
+  PickedImage? _newImage;
+  bool _removeImage = false;
+
+  String? get _currentImagePath =>
+      _removeImage ? null : widget.product?.imagePath;
 
   bool get _isEditing => widget.product != null;
 
@@ -883,6 +922,12 @@ class _ProductFormState extends State<_ProductForm> {
     _stockController = TextEditingController(
       text: widget.product?.stock.toString() ?? '0',
     );
+    _descriptionController = TextEditingController(
+      text: widget.product?.description ?? '',
+    );
+    _categoryController = TextEditingController(
+      text: widget.product?.category ?? '',
+    );
   }
 
   @override
@@ -890,7 +935,26 @@ class _ProductFormState extends State<_ProductForm> {
     _nameController.dispose();
     _priceController.dispose();
     _stockController.dispose();
+    _descriptionController.dispose();
+    _categoryController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickImage() async {
+    final image = await ImageService.pick(context);
+    if (image == null || !mounted) return;
+
+    setState(() {
+      _newImage = image;
+      _removeImage = false;
+    });
+  }
+
+  void _clearImage() {
+    setState(() {
+      _newImage = null;
+      _removeImage = widget.product?.imagePath != null;
+    });
   }
 
   String? _validatePrice(String? value) {
@@ -914,19 +978,42 @@ class _ProductFormState extends State<_ProductForm> {
 
     setState(() => _saving = true);
 
+    final oldImagePath = widget.product?.imagePath;
+    String? uploadedPath;
+
     try {
+      // 1. Upload the new photo first (if any).
+      if (_newImage != null) {
+        uploadedPath = await ImageService.upload('products', _newImage!);
+      }
+
+      final description = _descriptionController.text.trim();
+      final category = _categoryController.text.trim();
+
+      // 2. Save the product with the new photo path.
       await Db.saveProduct(
         id: widget.product?.id,
         name: _nameController.text.trim(),
         price: double.parse(_priceController.text.trim()),
         stock: int.parse(_stockController.text.trim()),
+        description: description.isEmpty ? null : description,
+        category: category.isEmpty ? null : category,
+        imagePath: uploadedPath ?? _currentImagePath,
       );
+
+      // 3. Delete the old photo if it was replaced or removed.
+      if (oldImagePath != null && (uploadedPath != null || _removeImage)) {
+        await ImageService.delete(oldImagePath);
+      }
 
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
+      // Saving failed: do not leave an unused uploaded file behind.
+      await ImageService.delete(uploadedPath);
+
       if (!mounted) return;
       setState(() => _saving = false);
-      toast(context, 'Could not save product: $error');
+      toast(context, 'Could not save product: ${Db.errorMessage(error)}');
     }
   }
 
@@ -1000,6 +1087,10 @@ class _ProductFormState extends State<_ProductForm> {
                   ],
                 ),
                 const SizedBox(height: 23),
+                const _FormLabel('Product photo (optional)'),
+                const SizedBox(height: 7),
+                _buildImagePicker(),
+                const SizedBox(height: 17),
                 const _FormLabel('Product name'),
                 const SizedBox(height: 7),
                 TextFormField(
@@ -1021,6 +1112,36 @@ class _ProductFormState extends State<_ProductForm> {
                   },
                 ),
                 const SizedBox(height: 17),
+                const _FormLabel('Category (optional)'),
+                const SizedBox(height: 7),
+                TextFormField(
+                  controller: _categoryController,
+                  enabled: !_saving,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: _formDecoration(
+                    hint: 'e.g. Clothing, Drinks, Bakery',
+                    icon: Icons.category_outlined,
+                  ),
+                  validator: (value) => (value ?? '').trim().length > 50
+                      ? 'Category must be 50 characters or fewer'
+                      : null,
+                ),
+                const SizedBox(height: 17),
+                const _FormLabel('Description (optional)'),
+                const SizedBox(height: 7),
+                TextFormField(
+                  controller: _descriptionController,
+                  enabled: !_saving,
+                  minLines: 2,
+                  maxLines: 5,
+                  maxLength: 1000,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: _formDecoration(
+                    hint: 'Size, material, flavour, what is included...',
+                    icon: Icons.notes_rounded,
+                  ),
+                ),
+                const SizedBox(height: 10),
                 const _FormLabel('Selling price'),
                 const SizedBox(height: 7),
                 TextFormField(
@@ -1103,6 +1224,73 @@ class _ProductFormState extends State<_ProductForm> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildImagePicker() {
+    final hasNew = _newImage != null;
+    final hasCurrent = _currentImagePath != null;
+
+    final Widget preview = hasNew
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              color: Colors.white,
+              child: Image.memory(
+                _newImage!.bytes,
+                width: 84,
+                height: 84,
+                fit: BoxFit.contain,
+              ),
+            ),
+          )
+        : StoredImage(
+            path: _currentImagePath,
+            width: 84,
+            height: 84,
+            fit: BoxFit.contain,
+            placeholderIcon: Icons.add_photo_alternate_outlined,
+          );
+
+    return Row(
+      children: [
+        preview,
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : _pickImage,
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: Text(
+                      hasNew || hasCurrent ? 'Change photo' : 'Add photo',
+                    ),
+                  ),
+                  if (hasNew || hasCurrent)
+                    TextButton.icon(
+                      onPressed: _saving ? null : _clearImage,
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFD75E70),
+                      ),
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: const Text('Remove'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'JPG, PNG or WebP, maximum 2 MB.',
+                style: TextStyle(color: _productMuted, fontSize: 10),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

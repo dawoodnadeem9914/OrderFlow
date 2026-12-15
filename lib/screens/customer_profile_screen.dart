@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../services/db.dart';
+import '../services/images.dart';
 import '../utils.dart';
 
-/// Customer Portal: the customer's own details.
-/// Changes are saved with a secure RPC that only updates the
-/// customer record linked to the signed-in account.
+/// Customer Portal: the customer's own details and profile picture.
+/// Changes are saved with secure RPCs that only update the customer
+/// record linked to the signed-in account.
 class CustomerProfileScreen extends StatefulWidget {
   const CustomerProfileScreen({super.key});
 
@@ -14,12 +15,20 @@ class CustomerProfileScreen extends StatefulWidget {
 }
 
 class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
+  static const _navy = Color(0xFF14243A);
+  static const _teal = Color(0xFF0F8B83);
+  static const _muted = Color(0xFF718096);
+  static const _border = Color(0xFFE4EAF1);
+
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _address = TextEditingController();
 
+  String _savedName = '';
   String? _businessName;
+  String? _avatarPath;
+  bool _uploadingAvatar = false;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -56,7 +65,9 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
         _name.text = (profile['name'] ?? '').toString();
         _phone.text = (profile['phone'] ?? '').toString();
         _address.text = (profile['address'] ?? '').toString();
+        _savedName = _name.text;
         _businessName = profile['business_name'] as String?;
+        _avatarPath = profile['avatar_path'] as String?;
         _loading = false;
         _error = null;
       });
@@ -84,6 +95,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
       );
 
       if (!mounted) return;
+      setState(() => _savedName = _name.text.trim());
       toast(context, 'Your details were saved.');
     } catch (e) {
       if (!mounted) return;
@@ -93,6 +105,59 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     }
   }
 
+  // ---- Profile picture ----
+
+  Future<void> _changeAvatar() async {
+    final image = await ImageService.pick(context, maxSize: 600);
+    if (image == null || !mounted) return;
+
+    setState(() => _uploadingAvatar = true);
+    String? newPath;
+
+    try {
+      newPath = await ImageService.upload('avatar', image);
+      final oldPath = await Db.updateMyCustomerAvatar(newPath);
+      await ImageService.delete(oldPath); // clean up the old picture
+
+      if (!mounted) return;
+      setState(() => _avatarPath = newPath);
+      toast(context, 'Profile picture updated');
+    } catch (e) {
+      await ImageService.delete(newPath); // don't keep an unused file
+      if (mounted) toast(context, Db.errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
+
+  Future<void> _removeAvatar() async {
+    setState(() => _uploadingAvatar = true);
+
+    try {
+      final oldPath = await Db.updateMyCustomerAvatar(null);
+      await ImageService.delete(oldPath);
+
+      if (!mounted) return;
+      setState(() => _avatarPath = null);
+      toast(context, 'Profile picture removed');
+    } catch (e) {
+      if (mounted) toast(context, Db.errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
+
+  /// Tapping the picture shows it; the camera button changes it.
+  void _viewAvatar() {
+    if (_avatarPath == null) return;
+
+    showImagePreview(
+      context,
+      path: _avatarPath,
+      title: 'Profile picture',
+    );
+  }
+
   String? _requiredField(String? value, String message, int max) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return message;
@@ -100,9 +165,12 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     return null;
   }
 
+  // ---- UI ----
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF3F6FA),
       appBar: AppBar(title: const Text('My Profile')),
       body: _buildBody(),
     );
@@ -141,116 +209,257 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
       );
     }
 
-    final email = Db.currentEmail();
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(20),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Column(
             children: [
-              // ---- Account (read-only) ----
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              _buildHeader(),
+              const SizedBox(height: 18),
+              _buildDetailsCard(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    final email = Db.currentEmail() ?? '';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF14243A), Color(0xFF1E4A5F)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        children: [
+          // Picture with a small camera button on its corner.
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              GestureDetector(
+                onTap: _viewAvatar,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
                     children: [
-                      const Text(
-                        'Account',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                      StoredImage(
+                        path: _avatarPath,
+                        width: 104,
+                        height: 104,
+                        radius: 52,
+                        placeholderIcon: Icons.person_rounded,
+                      ),
+                      if (_uploadingAvatar)
+                        const SizedBox(
+                          width: 104,
+                          height: 104,
+                          child: CircularProgressIndicator(strokeWidth: 3),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.mail_outline_rounded),
-                        title: const Text('Email'),
-                        subtitle: Text(email ?? '-'),
-                      ),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.storefront_outlined),
-                        title: const Text('Shop'),
-                        subtitle: Text(_businessName ?? '-'),
-                      ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-
-              // ---- Editable details ----
-              const Text(
-                'Your details',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'The shop uses these for your orders, invoices and deliveries.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _name,
-                enabled: !_saving,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Full name',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
-                ),
-                validator: (v) =>
-                    _requiredField(v, 'Enter your full name', 100),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _phone,
-                enabled: !_saving,
-                keyboardType: TextInputType.phone,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Phone number',
-                  prefixIcon: Icon(Icons.phone_outlined),
-                ),
-                validator: (v) =>
-                    _requiredField(v, 'Enter your phone number', 30),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _address,
-                enabled: !_saving,
-                minLines: 2,
-                maxLines: 3,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Delivery address',
-                  prefixIcon: Icon(Icons.location_on_outlined),
-                ),
-                validator: (v) =>
-                    _requiredField(v, 'Enter your delivery address', 300),
-              ),
-              const SizedBox(height: 22),
-              SizedBox(
-                height: 50,
-                child: FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: _saving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: Text(_saving ? 'Saving...' : 'Save changes'),
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: Material(
+                  color: _teal,
+                  shape: const CircleBorder(
+                    side: BorderSide(color: Colors.white, width: 2),
+                  ),
+                  child: IconButton(
+                    tooltip: _avatarPath == null
+                        ? 'Add profile picture'
+                        : 'Change profile picture',
+                    onPressed: _uploadingAvatar ? null : _changeAvatar,
+                    icon: const Icon(
+                      Icons.photo_camera_outlined,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 14),
+          Text(
+            _savedName.isEmpty ? 'My Profile' : _savedName,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            email,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          if (_businessName != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.storefront_outlined,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Customer of $_businessName',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (_avatarPath != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _uploadingAvatar ? null : _removeAvatar,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFFFB4B4),
+              ),
+              icon: const Icon(Icons.delete_outline, size: 16),
+              label: const Text('Remove picture'),
+            ),
+          ],
+          const SizedBox(height: 4),
+          const Text(
+            'Picture: JPG, PNG or WebP, maximum 2 MB',
+            style: TextStyle(color: Colors.white54, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailsCard() {
+    InputDecoration decoration(String label, IconData icon) {
+      return InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: _muted),
+        filled: true,
+        fillColor: const Color(0xFFF8FAFC),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _teal, width: 1.5),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: _border),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.badge_outlined, color: _teal),
+                SizedBox(width: 10),
+                Text(
+                  'Delivery details',
+                  style: TextStyle(
+                    color: _navy,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'The shop uses these for your orders, invoices and deliveries.',
+              style: TextStyle(color: _muted, fontSize: 12),
+            ),
+            const SizedBox(height: 20),
+            TextFormField(
+              controller: _name,
+              enabled: !_saving,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              decoration: decoration('Full name', Icons.person_outline_rounded),
+              validator: (v) => _requiredField(v, 'Enter your full name', 100),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _phone,
+              enabled: !_saving,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.next,
+              decoration: decoration('Phone number', Icons.phone_outlined),
+              validator: (v) =>
+                  _requiredField(v, 'Enter your phone number', 30),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _address,
+              enabled: !_saving,
+              minLines: 2,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.words,
+              decoration:
+                  decoration('Delivery address', Icons.location_on_outlined),
+              validator: (v) =>
+                  _requiredField(v, 'Enter your delivery address', 300),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton.icon(
+                onPressed: _saving ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined),
+                label: Text(_saving ? 'Saving...' : 'Save changes'),
+              ),
+            ),
+          ],
         ),
       ),
     );

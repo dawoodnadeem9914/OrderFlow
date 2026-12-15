@@ -97,6 +97,14 @@ class Db {
         params: {'p_invitation_id': invitationId},
       );
 
+  /// Removes an invitation from the list. A customer who already used
+  /// it stays linked; a pending one can no longer be used.
+  static Future<void> deleteCustomerPortalInvitation(String invitationId) =>
+      _c.rpc(
+        'delete_customer_portal_invitation',
+        params: {'p_invitation_id': invitationId},
+      );
+
   // ---- Business (Owner) ----
 
   /// The owner's business: name, join_code, portal_enabled.
@@ -104,6 +112,31 @@ class Db {
     final result = await _c.rpc('my_business');
     return Map<String, dynamic>.from((result as List).first as Map);
   }
+
+  /// Sets (or clears with null) the shop logo. Returns the old path.
+  static Future<String?> updateMyBusinessLogo(String? path) async {
+    final result = await _c.rpc(
+      'update_my_business_logo',
+      params: {'p_logo_path': path},
+    );
+    return result as String?;
+  }
+
+  static Future<void> updateMyBusinessDelivery({
+    required bool pickupEnabled,
+    required bool deliveryEnabled,
+    required double deliveryFee,
+    String? pickupAddress,
+  }) =>
+      _c.rpc(
+        'update_my_business_delivery',
+        params: {
+          'p_pickup_enabled': pickupEnabled,
+          'p_delivery_enabled': deliveryEnabled,
+          'p_delivery_fee': deliveryFee,
+          'p_pickup_address': pickupAddress,
+        },
+      );
 
   static Future<void> updateMyBusiness(String name) =>
       _c.rpc('update_my_business', params: {'p_name': name.trim()});
@@ -135,6 +168,16 @@ class Db {
     );
 
     return result.toString();
+  }
+
+  /// Sets (or clears with null) the customer's profile picture.
+  /// Returns the old path.
+  static Future<String?> updateMyCustomerAvatar(String? path) async {
+    final result = await _c.rpc(
+      'update_my_customer_avatar',
+      params: {'p_avatar_path': path},
+    );
+    return result as String?;
   }
 
   static Future<void> updateMyCustomerProfile({
@@ -181,6 +224,12 @@ class Db {
   static String errorMessage(Object error) {
     if (error is PostgrestException) return error.message;
     if (error is AuthException) return error.message;
+    if (error is StorageException) {
+      // e.g. a file over the 2 MB limit rejected by Supabase Storage
+      return error.statusCode == '413'
+          ? 'Image is larger than 2 MB. Please choose a smaller image.'
+          : error.message;
+    }
     return error.toString();
   }
 
@@ -196,11 +245,17 @@ class Db {
     required String name,
     required double price,
     required int stock,
+    String? description,
+    String? category,
+    String? imagePath,
   }) async {
     final data = {
       'name': name,
       'price': price,
       'stock': stock,
+      'description': description,
+      'category': category,
+      'image_path': imagePath,
     };
 
     if (id == null) {
@@ -346,10 +401,14 @@ class Db {
 
   // ---- Customer Portal: Checkout ----
 
+  /// [fulfillment] is 'pickup' or 'delivery'. The delivery fee and
+  /// all prices are worked out by the server, never by the app.
   static Future<String> customerCheckout({
     required String paymentMethod,
     String? notes,
     required List<Map<String, dynamic>> items,
+    String fulfillment = 'pickup',
+    String? deliveryAddress,
   }) async {
     final result = await _c.rpc(
       'customer_checkout',
@@ -357,11 +416,33 @@ class Db {
         'p_payment_method': paymentMethod,
         'p_notes': notes,
         'p_items': items,
+        'p_fulfillment': fulfillment,
+        'p_delivery_address': deliveryAddress,
       },
     );
 
     return result.toString();
   }
+
+  // ---- Notifications (owner and customer) ----
+
+  /// Live list of MY newest notifications. Updates instantly when the
+  /// database creates a new one (Supabase Realtime + RLS).
+  static Stream<List<Map<String, dynamic>>> notificationsStream() {
+    final userId = _c.auth.currentUser?.id;
+    if (userId == null) return const Stream.empty();
+
+    return _c
+        .from('notifications')
+        .stream(primaryKey: ['id'])
+        .eq('user_id', userId)
+        .order('created_at', ascending: false)
+        .limit(50);
+  }
+
+  /// Marks the given notifications (or all when [ids] is null) as read.
+  static Future<void> markNotificationsRead([List<String>? ids]) =>
+      _c.rpc('mark_notifications_read', params: {'p_ids': ids});
 
   // ---- Authentication ----
 
