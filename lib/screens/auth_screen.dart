@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../services/db.dart';
 import '../utils.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -28,12 +31,56 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _loading = false;
   bool _showPassword = false;
 
+  // Live check while creating an account: is the email / phone taken?
+  Timer? _checkTimer;
+  bool _checking = false;
+  bool _emailTaken = false;
+  bool _phoneTaken = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _email.addListener(_scheduleCheck);
+    _phone.addListener(_scheduleCheck);
+  }
+
+  /// Waits until typing stops (0.6 s), then asks the server.
+  void _scheduleCheck() {
+    if (_isLogin) return;
+    _checkTimer?.cancel();
+    _checkTimer = Timer(const Duration(milliseconds: 600), _runCheck);
+  }
+
+  Future<void> _runCheck() async {
+    if (_isLogin || !mounted) return;
+    final email = _email.text.trim();
+    final phone = _isOwner ? '' : _phone.text.trim();
+    if (email.isEmpty && phone.isEmpty) return;
+
+    setState(() => _checking = true);
+    try {
+      final result = await Db.signupCheck(email: email, phone: phone);
+      if (!mounted) return;
+      // Ignore an old answer if the text changed meanwhile
+      if (email != _email.text.trim()) return;
+      setState(() {
+        _emailTaken = result['email_taken'] == true;
+        _phoneTaken = !_isOwner && result['phone_taken'] == true;
+      });
+    } catch (_) {
+      // Not fatal: the server still checks when the account is created.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
   static const _navy = Color(0xFF14243A);
   static const _teal = Color(0xFF0F8B83);
   static const _muted = Color(0xFF718096);
 
   @override
   void dispose() {
+    _checkTimer?.cancel();
     _email.dispose();
     _password.dispose();
     _businessName.dispose();
@@ -45,6 +92,16 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _submit() async {
     if (_loading || !_formKey.currentState!.validate()) return;
+
+    if (!_isLogin && (_emailTaken || _phoneTaken)) {
+      toast(
+        context,
+        _emailTaken
+            ? 'This email already has an account. Please sign in instead.'
+            : 'This phone number is already used by another account.',
+      );
+      return;
+    }
 
     setState(() => _loading = true);
     final auth = Supabase.instance.client.auth;
@@ -97,7 +154,10 @@ class _AuthScreenState extends State<AuthScreen> {
       _isLogin = !_isLogin;
       _formKey.currentState?.reset();
       _password.clear();
+      _emailTaken = false;
+      _phoneTaken = false;
     });
+    _scheduleCheck();
   }
 
   @override
@@ -132,24 +192,30 @@ class _AuthScreenState extends State<AuthScreen> {
                       ],
                     ),
                     child: desktop
-                        ? Row(
-                            children: [
-                              const Expanded(
-                                child: _BrandPanel(
-                                  navy: _navy,
-                                  teal: _teal,
-                                ),
-                              ),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 54,
-                                    vertical: 52,
+                        // IntrinsicHeight + stretch: the brand panel is
+                        // always exactly as tall as the form beside it.
+                        ? IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: _BrandPanel(
+                                    navy: _navy,
+                                    teal: _teal,
+                                    forCustomer: !_isLogin && !_isOwner,
                                   ),
-                                  child: _buildForm(compact: false),
                                 ),
-                              ),
-                            ],
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 54,
+                                      vertical: 52,
+                                    ),
+                                    child: _buildForm(compact: false),
+                                  ),
+                                ),
+                              ],
+                            ),
                           )
                         : Padding(
                             padding: EdgeInsets.symmetric(
@@ -215,6 +281,8 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
               const SizedBox(height: 34),
             ],
+            _buildModeTabs(),
+            const SizedBox(height: 26),
             Text(
               _isLogin ? 'Welcome back' : 'Create your account',
               style: const TextStyle(
@@ -241,33 +309,41 @@ class _AuthScreenState extends State<AuthScreen> {
             if (!_isLogin) ...[
               const _FieldLabel('I WANT TO'),
               const SizedBox(height: 9),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.shopping_bag_outlined),
-                    label: Text('Order as a customer'),
+              Row(
+                children: [
+                  Expanded(
+                    child: _RoleCard(
+                      title: "I'm a customer",
+                      subtitle: 'Order from a shop',
+                      icon: Icons.shopping_bag_outlined,
+                      selected: !_isOwner,
+                      onTap: _loading
+                          ? null
+                          : () {
+                              setState(() => _isOwner = false);
+                              _scheduleCheck();
+                            },
+                    ),
                   ),
-                  ButtonSegment(
-                    value: true,
-                    icon: Icon(Icons.storefront_outlined),
-                    label: Text('Run a business'),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _RoleCard(
+                      title: 'I run a business',
+                      subtitle: 'Manage my shop',
+                      icon: Icons.storefront_outlined,
+                      selected: _isOwner,
+                      onTap: _loading
+                          ? null
+                          : () {
+                              setState(() {
+                                _isOwner = true;
+                                _phoneTaken = false;
+                              });
+                              _scheduleCheck();
+                            },
+                    ),
                   ),
                 ],
-                selected: {_isOwner},
-                showSelectedIcon: false,
-                onSelectionChanged: _loading
-                    ? null
-                    : (value) => setState(() => _isOwner = value.first),
-                style: SegmentedButton.styleFrom(
-                  selectedBackgroundColor: _teal.withValues(alpha: 0.12),
-                  selectedForegroundColor: _teal,
-                  foregroundColor: _muted,
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
               ),
               const SizedBox(height: 19),
               if (_isOwner) ...[
@@ -313,8 +389,21 @@ class _AuthScreenState extends State<AuthScreen> {
                   decoration: _inputDecoration(
                     hint: 'e.g. +60 12 345 6789',
                     icon: Icons.phone_outlined,
+                  ).copyWith(
+                    errorMaxLines: 2,
+                    errorText: _phoneTaken
+                        ? 'This phone number is already registered. '
+                            'Sign in, or use another number.'
+                        : null,
+                    suffixIcon: _liveCheckIcon(
+                      taken: _phoneTaken,
+                      filled: _phone.text.trim().length >= 7,
+                    ),
                   ),
                   validator: (value) {
+                    if (_phoneTaken) {
+                      return 'This phone number is already registered.';
+                    }
                     final message =
                         _required(value, 'Enter your phone number', max: 30);
                     if (message != null) return message;
@@ -358,8 +447,22 @@ class _AuthScreenState extends State<AuthScreen> {
               decoration: _inputDecoration(
                 hint: 'you@example.com',
                 icon: Icons.mail_outline_rounded,
+              ).copyWith(
+                errorMaxLines: 2,
+                errorText: !_isLogin && _emailTaken
+                    ? 'This email already has an account. Sign in instead.'
+                    : null,
+                suffixIcon: _isLogin
+                    ? null
+                    : _liveCheckIcon(
+                        taken: _emailTaken,
+                        filled: _email.text.contains('@'),
+                      ),
               ),
               validator: (value) {
+                if (!_isLogin && _emailTaken) {
+                  return 'This email already has an account.';
+                }
                 final email = value?.trim() ?? '';
                 final valid =
                     RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
@@ -492,12 +595,77 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  /// "Sign in | Create account" switch at the top of the form.
+  Widget _buildModeTabs() {
+    Widget tab(String label, bool active) {
+      return Expanded(
+        child: Material(
+          color: active ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          elevation: active ? 1 : 0,
+          shadowColor: const Color(0x22000000),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: active || _loading ? null : _toggleMode,
+            child: SizedBox(
+              height: 40,
+              child: Center(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: active ? _navy : _muted,
+                    fontSize: 14,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F4F8),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          tab('Sign in', _isLogin),
+          tab('Create account', !_isLogin),
+        ],
+      ),
+    );
+  }
+
   /// Returns an error message if the field is empty or too long.
   String? _required(String? value, String message, {required int max}) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return message;
     if (text.length > max) return 'Too long (maximum $max characters)';
     return null;
+  }
+
+  /// Small icon at the end of a field: spinner, red cross or green tick.
+  Widget? _liveCheckIcon({required bool taken, required bool filled}) {
+    if (!filled) return null;
+    if (_checking) {
+      return const Padding(
+        padding: EdgeInsets.all(14),
+        child: SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    return Icon(
+      taken ? Icons.cancel_rounded : Icons.check_circle_rounded,
+      color: taken ? const Color(0xFFD64545) : _teal,
+      size: 20,
+    );
   }
 
   InputDecoration _inputDecoration({
@@ -560,15 +728,19 @@ class _BrandPanel extends StatelessWidget {
   const _BrandPanel({
     required this.navy,
     required this.teal,
+    this.forCustomer = false,
   });
 
   final Color navy;
   final Color teal;
 
+  /// Customer sign-up shows shopping benefits instead of business ones.
+  final bool forCustomer;
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(minHeight: 650),
+      constraints: const BoxConstraints(minHeight: 600),
       padding: const EdgeInsets.all(48),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -591,6 +763,7 @@ class _BrandPanel extends StatelessWidget {
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 children: [
@@ -622,42 +795,65 @@ class _BrandPanel extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 72),
-              const Text(
-                'Run your business.\nNot your paperwork.',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 37,
-                  height: 1.18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1.1,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 48),
+                  Text(
+                    forCustomer
+                        ? 'Shop local.\nOrder in a few taps.'
+                        : 'Run your business.\nNot your paperwork.',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 37,
+                      height: 1.18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.1,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    forCustomer
+                        ? 'Browse products from every shop on OrderFlow, order '
+                            'for pickup or delivery and follow each order live.'
+                        : 'Orders, customers, stock and invoices in one place, '
+                            'and an online shop your customers can order from.',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.76),
+                      fontSize: 15,
+                      height: 1.7,
+                    ),
+                  ),
+                  const SizedBox(height: 34),
+                  _FeatureLine(
+                    icon: forCustomer
+                        ? Icons.storefront_outlined
+                        : Icons.shopping_bag_outlined,
+                    text: forCustomer
+                        ? 'Products from many shops in one app'
+                        : 'Manage orders and live stock',
+                  ),
+                  const SizedBox(height: 17),
+                  _FeatureLine(
+                    icon: forCustomer
+                        ? Icons.local_shipping_outlined
+                        : Icons.inventory_2_outlined,
+                    text: forCustomer
+                        ? 'Pickup or delivery, your choice'
+                        : 'Your shop in the OrderFlow marketplace',
+                  ),
+                  const SizedBox(height: 17),
+                  _FeatureLine(
+                    icon: forCustomer
+                        ? Icons.notifications_active_outlined
+                        : Icons.insights_rounded,
+                    text: forCustomer
+                        ? 'Alerts when your order is ready'
+                        : 'Invoices, delivery and reports',
+                  ),
+                  const SizedBox(height: 48),
+                ],
               ),
-              const SizedBox(height: 18),
-              Text(
-                'Keep orders, customers and inventory organised in one simple workspace.',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.76),
-                  fontSize: 15,
-                  height: 1.7,
-                ),
-              ),
-              const SizedBox(height: 34),
-              const _FeatureLine(
-                icon: Icons.shopping_bag_outlined,
-                text: 'Manage orders with confidence',
-              ),
-              const SizedBox(height: 17),
-              const _FeatureLine(
-                icon: Icons.inventory_2_outlined,
-                text: 'Keep track of your inventory',
-              ),
-              const SizedBox(height: 17),
-              const _FeatureLine(
-                icon: Icons.insights_rounded,
-                text: 'Understand your business performance',
-              ),
-              const SizedBox(height: 72),
               Text(
                 'ONE WORKSPACE. MORE CONTROL.',
                 style: TextStyle(
@@ -714,6 +910,77 @@ class _GlowCircle extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: color.withValues(alpha: 0.10),
+      ),
+    );
+  }
+}
+
+/// One of the two account-type choices on the sign-up form.
+class _RoleCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  const _RoleCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  static const _teal = Color(0xFF0F8B83);
+  static const _navy = Color(0xFF14243A);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? const Color(0xFFE6F6F2) : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? _teal : const Color(0xFFE4EAF1),
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: selected ? _teal : const Color(0xFF718096)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: _navy,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: Color(0xFF4A5A6E),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

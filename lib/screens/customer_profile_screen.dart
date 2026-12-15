@@ -66,7 +66,10 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
         _phone.text = (profile['phone'] ?? '').toString();
         _address.text = (profile['address'] ?? '').toString();
         _savedName = _name.text;
-        _businessName = profile['business_name'] as String?;
+        final shopCount = (profile['shop_count'] as num?)?.toInt() ?? 0;
+        _businessName = shopCount > 1
+            ? '$shopCount shops'
+            : profile['business_name'] as String?;
         _avatarPath = profile['avatar_path'] as String?;
         _loading = false;
         _error = null;
@@ -171,7 +174,17 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF3F6FA),
-      appBar: AppBar(title: const Text('My Profile')),
+      appBar: AppBar(
+        title: const Text('My Profile'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Db.signOut(),
+            icon: const Icon(Icons.logout, size: 18),
+            label: const Text('Sign out'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: _buildBody(),
     );
   }

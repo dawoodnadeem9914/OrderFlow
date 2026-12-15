@@ -19,6 +19,9 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
   bool _loading = true;
   String? _error;
 
+  /// Shop names by owner id, to show which shop each order is from.
+  Map<String, String> _shopNames = {};
+
   @override
   void initState() {
     super.initState();
@@ -30,10 +33,20 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
       final rows = await Db.customerOrders();
       final orders = rows.map(Order.fromMap).toList();
 
+      // Shop names are a nice extra: orders still show if this fails.
+      final shopNames = <String, String>{};
+      try {
+        for (final shop in await Db.marketplaceShops()) {
+          shopNames[shop['owner_user_id'].toString()] =
+              (shop['name'] ?? '').toString();
+        }
+      } catch (_) {}
+
       if (!mounted) return;
 
       setState(() {
         _orders = orders;
+        _shopNames = shopNames;
         _loading = false;
         _error = null;
       });
@@ -250,6 +263,31 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
                   ),
                 ],
               ),
+              if (_shopNames[order.sellerId] != null) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.storefront_outlined,
+                      size: 15,
+                      color: Color(0xFF0F8B83),
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        _shopNames[order.sellerId]!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF0F8B83),
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 4),
               Text(
                 '${dateFmt.format(order.createdAt)}  •  '

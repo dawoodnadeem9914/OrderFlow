@@ -31,6 +31,9 @@ class Product {
   final int stock;
   final String? description, category, imagePath;
 
+  /// The shop (owner user id) that sells this product.
+  final String? sellerId;
+
   Product({
     required this.id,
     required this.name,
@@ -39,6 +42,7 @@ class Product {
     this.description,
     this.category,
     this.imagePath,
+    this.sellerId,
   });
 
   factory Product.fromMap(Map<String, dynamic> m) => Product(
@@ -49,6 +53,7 @@ class Product {
         description: m['description'] as String?,
         category: m['category'] as String?,
         imagePath: m['image_path'] as String?,
+        sellerId: m['user_id']?.toString(),
       );
 }
 
@@ -89,6 +94,9 @@ class Order {
   final double deliveryFee;
   final String? deliveryAddress;
 
+  /// The shop (owner user id) the order belongs to.
+  final String? sellerId;
+
   Order({
     required this.id,
     required this.customerId,
@@ -105,6 +113,7 @@ class Order {
     this.fulfillment,
     this.deliveryFee = 0,
     this.deliveryAddress,
+    this.sellerId,
   });
 
   bool get isDelivery => fulfillment == 'delivery';
@@ -130,6 +139,7 @@ class Order {
       fulfillment: m['fulfillment'] as String?,
       deliveryFee: m['delivery_fee'] == null ? 0 : _d(m['delivery_fee']),
       deliveryAddress: m['delivery_address'] as String?,
+      sellerId: m['user_id']?.toString(),
       total: _d(m['total']),
       createdAt: DateTime.parse(m['created_at']).toLocal(),
       items: ((m['order_items'] as List?) ?? [])
