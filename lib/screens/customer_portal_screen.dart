@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models.dart';
 import '../services/db.dart';
 import 'customer_orders_screen.dart';
+import 'customer_profile_screen.dart';
 
 class CustomerPortalScreen extends StatefulWidget {
   const CustomerPortalScreen({super.key});
@@ -22,9 +23,16 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   // Account linking (invitation) state
   bool _linked = false;
   String? _customerName;
+  String? _businessName;
   String? _accountError;
   bool _accepting = false;
   final TextEditingController _inviteController = TextEditingController();
+
+  // Details used when joining a shop (filled in from sign-up)
+  final _joinFormKey = GlobalKey<FormState>();
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _addressController = TextEditingController();
 
   String _paymentMethod = 'Cash';
   final TextEditingController _notesController = TextEditingController();
@@ -32,6 +40,12 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   @override
   void initState() {
     super.initState();
+
+    final details = Db.signUpDetails();
+    _nameController.text = details['name'] ?? '';
+    _phoneController.text = details['phone'] ?? '';
+    _addressController.text = details['address'] ?? '';
+
     _checkAccount();
   }
 
@@ -39,6 +53,9 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   void dispose() {
     _notesController.dispose();
     _inviteController.dispose();
+    _nameController.dispose();
+    _phoneController.dispose();
+    _addressController.dispose();
     super.dispose();
   }
 
@@ -65,6 +82,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         setState(() {
           _linked = false;
           _customerName = null;
+          _businessName = null;
           _loading = false;
         });
         return;
@@ -73,6 +91,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       setState(() {
         _linked = true;
         _customerName = profile['name'] as String?;
+        _businessName = profile['business_name'] as String?;
       });
 
       await _loadProducts();
@@ -98,36 +117,64 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     return match?.group(0);
   }
 
-  Future<void> _acceptInvitation() async {
+  /// A shop code looks like K7MP2Q (6 letters/numbers).
+  String? _extractShopCode(String input) {
+    final cleaned = input.trim().toUpperCase().replaceAll(' ', '');
+    return RegExp(r'^[A-Z0-9]{6}$').hasMatch(cleaned) ? cleaned : null;
+  }
+
+  /// Joins a shop with either a shop code or an invitation code.
+  Future<void> _joinShop() async {
     final typed = _inviteController.text.trim();
 
     if (typed.isEmpty) {
-      _showMessage('Please enter your invitation code');
+      _showMessage('Please enter a shop code or invitation code');
       return;
     }
 
-    final code = _extractInvitationCode(typed);
+    if (!_joinFormKey.currentState!.validate()) return;
 
-    if (code == null) {
-      _showMessage('That does not look like an invitation code. '
-          'Please copy it again from the business.');
+    final invitationCode = _extractInvitationCode(typed);
+    final shopCode = invitationCode == null ? _extractShopCode(typed) : null;
+
+    if (invitationCode == null && shopCode == null) {
+      _showMessage('That code does not look right. A shop code has 6 '
+          'letters/numbers; an invitation code is longer.');
       return;
     }
 
     // Show the cleaned-up code in the box.
-    _inviteController.text = code;
+    _inviteController.text = invitationCode ?? shopCode!;
 
     FocusScope.of(context).unfocus();
     setState(() => _accepting = true);
 
     try {
-      final name = await Db.acceptCustomerPortalInvitation(code);
+      final String message;
+
+      if (invitationCode != null) {
+        final name = await Db.acceptCustomerPortalInvitation(
+          invitationCode,
+          name: _nameController.text,
+          phone: _phoneController.text,
+          address: _addressController.text,
+        );
+        message = 'Account linked successfully. Welcome, $name!';
+      } else {
+        final business = await Db.joinBusiness(
+          joinCode: shopCode!,
+          name: _nameController.text,
+          phone: _phoneController.text,
+          address: _addressController.text,
+        );
+        message = 'You joined $business. Happy shopping!';
+      }
 
       if (!mounted) return;
 
       setState(() => _accepting = false);
       _inviteController.clear();
-      _showMessage('Account linked successfully. Welcome, $name!');
+      _showMessage(message);
 
       // Reload the account so the product catalogue appears.
       await _loadAccount();
@@ -137,6 +184,16 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       setState(() => _accepting = false);
       _showMessage(Db.errorMessage(e));
     }
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CustomerProfileScreen()),
+    );
+
+    // The name may have changed.
+    if (mounted) await _loadAccount();
   }
 
   void _openMyOrders() {
@@ -525,74 +582,133 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     );
   }
 
-  /// Shown when this login is not yet linked to a customer record.
+  /// Shown when this login is not yet linked to a shop.
   Widget _buildInvitationView() {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        const SizedBox(height: 24),
-        Icon(
-          Icons.mark_email_read_outlined,
-          size: 64,
-          color: Theme.of(context).colorScheme.secondary,
-        ),
-        const SizedBox(height: 18),
-        const Text(
-          'Link your account',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
+    String? requiredField(String? value, String message) =>
+        (value ?? '').trim().isEmpty ? message : null;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Form(
+          key: _joinFormKey,
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              const SizedBox(height: 16),
+              Icon(
+                Icons.storefront_outlined,
+                size: 64,
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Join a shop',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Enter the shop code or invitation code you received '
+                'from the business to start ordering.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 28),
+              TextField(
+                controller: _inviteController,
+                enabled: !_accepting,
+                autocorrect: false,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: 'Shop code or invitation code',
+                  hintText: 'e.g. K7MP2Q',
+                  prefixIcon: const Icon(Icons.key_outlined),
+                  suffixIcon: IconButton(
+                    tooltip: 'Paste',
+                    onPressed: _accepting ? null : _pasteInvitationCode,
+                    icon: const Icon(Icons.content_paste_rounded),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Your details',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'The shop uses these for your orders and deliveries.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _nameController,
+                enabled: !_accepting,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Full name',
+                  prefixIcon: Icon(Icons.person_outline_rounded),
+                ),
+                validator: (v) => requiredField(v, 'Enter your full name'),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _phoneController,
+                enabled: !_accepting,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Phone number',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                validator: (v) => requiredField(v, 'Enter your phone number'),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _addressController,
+                enabled: !_accepting,
+                minLines: 2,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Delivery address',
+                  prefixIcon: Icon(Icons.location_on_outlined),
+                ),
+                validator: (v) =>
+                    requiredField(v, 'Enter your delivery address'),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton.icon(
+                  onPressed: _accepting ? null : _joinShop,
+                  icon: _accepting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.login_rounded),
+                  label: Text(_accepting ? 'Joining...' : 'Join shop'),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Invitation codes expire after 7 days and can only be used '
+                'once. Ask the business for a new code if yours does not work.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 8),
-        const Text(
-          'Enter the invitation code you received from the business '
-          'to start ordering.',
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 28),
-        TextField(
-          controller: _inviteController,
-          enabled: !_accepting,
-          autocorrect: false,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _acceptInvitation(),
-          decoration: InputDecoration(
-            labelText: 'Invitation code',
-            hintText: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
-            prefixIcon: const Icon(Icons.key_outlined),
-            suffixIcon: IconButton(
-              tooltip: 'Paste',
-              onPressed: _accepting ? null : _pasteInvitationCode,
-              icon: const Icon(Icons.content_paste_rounded),
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        SizedBox(
-          width: double.infinity,
-          height: 50,
-          child: FilledButton.icon(
-            onPressed: _accepting ? null : _acceptInvitation,
-            icon: _accepting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.link_rounded),
-            label: Text(_accepting ? 'Linking...' : 'Accept Invitation'),
-          ),
-        ),
-        const SizedBox(height: 14),
-        const Text(
-          'Invitation codes expire after 7 days and can only be used once. '
-          'Ask the business for a new code if yours does not work.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-      ],
+      ),
     );
   }
 
@@ -646,6 +762,12 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       appBar: AppBar(
         title: const Text('Customer Portal'),
         actions: [
+          if (_linked)
+            IconButton(
+              tooltip: 'My profile',
+              onPressed: _openProfile,
+              icon: const Icon(Icons.person_outline_rounded),
+            ),
           if (_linked)
             IconButton(
               tooltip: 'My orders',
@@ -703,8 +825,11 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Browse products and place your order.',
+                Text(
+                  _businessName == null
+                      ? 'Browse products and place your order.'
+                      : 'Shopping at $_businessName. '
+                          'Browse products and place your order.',
                 ),
                 const SizedBox(height: 22),
                 const Text(
