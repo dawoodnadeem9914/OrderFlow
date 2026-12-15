@@ -29,12 +29,16 @@ class Product {
   final String id, name;
   final double price;
   final int stock;
+  final String? description, category, imagePath;
 
   Product({
     required this.id,
     required this.name,
     required this.price,
     required this.stock,
+    this.description,
+    this.category,
+    this.imagePath,
   });
 
   factory Product.fromMap(Map<String, dynamic> m) => Product(
@@ -42,6 +46,9 @@ class Product {
         name: m['name'],
         price: _d(m['price']),
         stock: m['stock'] as int,
+        description: m['description'] as String?,
+        category: m['category'] as String?,
+        imagePath: m['image_path'] as String?,
       );
 }
 
@@ -76,6 +83,12 @@ class Order {
   final DateTime createdAt;
   final List<OrderItem> items;
 
+  /// 'pickup', 'delivery', or null (orders made before delivery existed
+  /// and orders created by the owner).
+  final String? fulfillment;
+  final double deliveryFee;
+  final String? deliveryAddress;
+
   Order({
     required this.id,
     required this.customerId,
@@ -89,7 +102,15 @@ class Order {
     this.customerPhone,
     this.customerAddress,
     this.notes,
+    this.fulfillment,
+    this.deliveryFee = 0,
+    this.deliveryAddress,
   });
+
+  bool get isDelivery => fulfillment == 'delivery';
+
+  /// Items only, without the delivery fee.
+  double get itemsTotal => items.fold(0, (sum, item) => sum + item.subtotal);
 
   String get invoiceNo => 'INV-${id.substring(0, 8).toUpperCase()}';
 
@@ -106,6 +127,9 @@ class Order {
       paymentStatus: m['payment_status'],
       paymentMethod: m['payment_method'],
       notes: m['notes'],
+      fulfillment: m['fulfillment'] as String?,
+      deliveryFee: m['delivery_fee'] == null ? 0 : _d(m['delivery_fee']),
+      deliveryAddress: m['delivery_address'] as String?,
       total: _d(m['total']),
       createdAt: DateTime.parse(m['created_at']).toLocal(),
       items: ((m['order_items'] as List?) ?? [])

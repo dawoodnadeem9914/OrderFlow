@@ -161,6 +161,7 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
     final active = _orders.where((o) =>
         o.status == 'pending' ||
         o.status == 'processing' ||
+        o.status == 'ready' ||
         o.status == 'shipped');
 
     final toPay = _orders
@@ -252,7 +253,8 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
               const SizedBox(height: 4),
               Text(
                 '${dateFmt.format(order.createdAt)}  •  '
-                '$itemCount ${itemCount == 1 ? 'item' : 'items'}',
+                '$itemCount ${itemCount == 1 ? 'item' : 'items'}'
+                '${order.fulfillment == null ? '' : order.isDelivery ? '  •  Delivery' : '  •  Pickup'}',
                 style: const TextStyle(color: Colors.grey, fontSize: 13),
               ),
               const SizedBox(height: 10),
@@ -361,6 +363,40 @@ class _CustomerOrderDetailScreenState extends State<CustomerOrderDetailScreen> {
           ),
           const SizedBox(height: 12),
 
+          // ---- Progress tracker ----
+          if (!isCancelled) ...[
+            _OrderTracker(order: order),
+            const SizedBox(height: 12),
+          ],
+
+          // ---- Pickup / delivery ----
+          if (order.fulfillment != null) ...[
+            Card(
+              child: ListTile(
+                leading: Icon(
+                  order.isDelivery
+                      ? Icons.local_shipping_outlined
+                      : Icons.storefront_outlined,
+                ),
+                title: Text(order.isDelivery ? 'Delivery' : 'Pickup'),
+                subtitle: Text(
+                  order.isDelivery
+                      ? (order.deliveryAddress ?? 'Delivery address not set')
+                      : 'Collect your order at the shop',
+                ),
+                trailing: order.isDelivery
+                    ? Text(
+                        order.deliveryFee == 0
+                            ? 'FREE'
+                            : money.format(order.deliveryFee),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+
           // ---- Items ----
           Card(
             child: Padding(
@@ -387,6 +423,16 @@ class _CustomerOrderDetailScreenState extends State<CustomerOrderDetailScreen> {
                     ),
                   ),
                   const Divider(),
+                  if (order.deliveryFee > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          const Expanded(child: Text('Delivery fee')),
+                          Text(money.format(order.deliveryFee)),
+                        ],
+                      ),
+                    ),
                   Row(
                     children: [
                       const Expanded(
@@ -491,4 +537,115 @@ Widget orderStatusPill(String status) {
       ),
     ),
   );
+}
+
+/// Step-by-step progress of an order:
+/// Placed -> Preparing -> Ready -> (On the way) -> Completed.
+/// "On the way" is only shown for delivery orders.
+class _OrderTracker extends StatelessWidget {
+  final Order order;
+
+  const _OrderTracker({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    const teal = Color(0xFF0F8B83);
+
+    final steps = <(String status, String label, IconData icon)>[
+      ('pending', 'Order placed', Icons.receipt_long_outlined),
+      ('processing', 'Being prepared', Icons.inventory_outlined),
+      (
+        'ready',
+        order.isDelivery ? 'Ready for delivery' : 'Ready for pickup',
+        Icons.inventory_2_outlined,
+      ),
+      if (order.isDelivery || order.status == 'shipped')
+        ('shipped', 'On the way', Icons.local_shipping_outlined),
+      ('completed', 'Completed', Icons.check_circle_outline),
+    ];
+
+    var current = steps.indexWhere((s) => s.$1 == order.status);
+    if (current < 0) current = 0;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Order progress',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 14),
+            for (var i = 0; i < steps.length; i++)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Column(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: i <= current ? teal : const Color(0xFFEFF2F6),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          i < current ? Icons.check_rounded : steps[i].$3,
+                          size: 18,
+                          color: i <= current ? Colors.white : Colors.grey,
+                        ),
+                      ),
+                      if (i < steps.length - 1)
+                        Container(
+                          width: 3,
+                          height: 26,
+                          color: i < current ? teal : const Color(0xFFE4EAF1),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 12),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 7),
+                    child: Text(
+                      steps[i].$2,
+                      style: TextStyle(
+                        fontWeight:
+                            i == current ? FontWeight.w800 : FontWeight.w500,
+                        color: i <= current ? null : Colors.grey,
+                      ),
+                    ),
+                  ),
+                  if (i == current) ...[
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE6F6F2),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Now',
+                          style: TextStyle(
+                            color: teal,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }

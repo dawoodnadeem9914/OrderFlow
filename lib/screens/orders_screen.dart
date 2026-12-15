@@ -88,6 +88,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
         return const Color(0xFF159B77);
       case 'processing':
         return const Color(0xFF5575D9);
+      case 'ready':
+        return const Color(0xFF0F9D8A);
+      case 'shipped':
+        return const Color(0xFF8A5CD6);
       case 'pending':
         return const Color(0xFFE39A35);
       case 'cancelled':

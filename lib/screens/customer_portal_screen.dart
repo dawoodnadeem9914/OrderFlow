@@ -3,8 +3,13 @@ import 'package:flutter/services.dart';
 
 import '../models.dart';
 import '../services/db.dart';
+import '../services/images.dart';
+import '../utils.dart';
+import 'customer_cart_screen.dart';
 import 'customer_orders_screen.dart';
+import 'customer_product_screen.dart';
 import 'customer_profile_screen.dart';
+import 'notifications_screen.dart';
 
 class CustomerPortalScreen extends StatefulWidget {
   const CustomerPortalScreen({super.key});
@@ -18,13 +23,25 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   final Map<String, int> _cart = {};
 
   bool _loading = true;
-  bool _checkingOut = false;
 
   // Account linking (invitation) state
   bool _linked = false;
   String? _customerName;
   String? _businessName;
+  String? _businessLogoPath;
+  String? _avatarPath;
   String? _accountError;
+
+  // The shop's pickup / delivery options and my saved address
+  Map<String, dynamic> _shopSettings = {};
+
+  /// Live unread notification count for the bell.
+  final UnreadNotificationsCounter _unread = UnreadNotificationsCounter();
+
+  // Catalogue search and category filter
+  final TextEditingController _searchController = TextEditingController();
+  String _search = '';
+  String? _category; // null = all categories
   bool _accepting = false;
   final TextEditingController _inviteController = TextEditingController();
 
@@ -33,9 +50,6 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
-
-  String _paymentMethod = 'Cash';
-  final TextEditingController _notesController = TextEditingController();
 
   @override
   void initState() {
@@ -47,12 +61,14 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     _addressController.text = details['address'] ?? '';
 
     _checkAccount();
+    _unread.start();
   }
 
   @override
   void dispose() {
-    _notesController.dispose();
     _inviteController.dispose();
+    _searchController.dispose();
+    _unread.dispose();
     _nameController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
@@ -83,6 +99,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           _linked = false;
           _customerName = null;
           _businessName = null;
+          _businessLogoPath = null;
+          _avatarPath = null;
           _loading = false;
         });
         return;
@@ -92,6 +110,9 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         _linked = true;
         _customerName = profile['name'] as String?;
         _businessName = profile['business_name'] as String?;
+        _businessLogoPath = profile['business_logo_path'] as String?;
+        _avatarPath = profile['avatar_path'] as String?;
+        _shopSettings = profile;
       });
 
       await _loadProducts();
@@ -250,20 +271,61 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     setState(() {
       _cart[product.id] = currentQuantity + 1;
     });
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    _showMessage('${product.name} added to cart '
+        '(${currentQuantity + 1} in cart)');
   }
 
-  void _removeFromCart(Product product) {
-    final currentQuantity = _quantity(product);
+  /// Opens the product page; it returns the wanted quantity (0 = remove).
+  Future<void> _openProduct(Product product) async {
+    final wanted = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CustomerProductScreen(
+          product: product,
+          quantityInCart: _quantity(product),
+        ),
+      ),
+    );
 
-    if (currentQuantity <= 1) {
-      setState(() {
+    if (wanted == null || !mounted) return;
+
+    setState(() {
+      if (wanted <= 0) {
         _cart.remove(product.id);
-      });
-    } else {
-      setState(() {
-        _cart[product.id] = currentQuantity - 1;
-      });
+      } else {
+        _cart[product.id] = wanted > product.stock ? product.stock : wanted;
+      }
+    });
+
+    _showMessage(
+      wanted <= 0
+          ? '${product.name} removed from cart'
+          : '${product.name} × $wanted in your cart',
+    );
+  }
+
+  /// All categories used by this shop's products, A-Z.
+  List<String> get _categories {
+    final set = <String>{};
+    for (final p in _products) {
+      final c = (p.category ?? '').trim();
+      if (c.isNotEmpty) set.add(c);
     }
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  List<Product> get _visibleProducts {
+    return _products.where((p) {
+      final text =
+          '${p.name} ${p.category ?? ''} ${p.description ?? ''}'.toLowerCase();
+      final matchesSearch = _search.isEmpty || text.contains(_search);
+      final matchesCategory =
+          _category == null || (p.category ?? '').trim() == _category;
+      return matchesSearch && matchesCategory;
+    }).toList();
   }
 
   int get _cartItemCount {
@@ -281,77 +343,66 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     return total;
   }
 
-  Future<void> _checkout() async {
-    if (_cart.isEmpty) {
-      _showMessage('Your cart is empty');
-      return;
-    }
-
-    setState(() => _checkingOut = true);
-
-    try {
-      final items = _cart.entries.map((entry) {
-        return <String, dynamic>{
-          'product_id': entry.key,
-          'quantity': entry.value,
-        };
-      }).toList();
-
-      final orderId = await Db.customerCheckout(
-        paymentMethod: _paymentMethod,
-        notes: _notesController.text.trim().isEmpty
-            ? null
-            : _notesController.text.trim(),
-        items: items,
-      );
-
-      if (!mounted) return;
-
-      setState(() {
-        _cart.clear();
-        _notesController.clear();
-        _checkingOut = false;
-      });
-
-      await _loadProducts();
-
-      if (!mounted) return;
-
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          icon: const Icon(
-            Icons.check_circle,
-            color: Colors.green,
-            size: 55,
-          ),
-          title: const Text('Order placed successfully!'),
-          content: Text(
-            'Your invoice number is:\n'
-            'INV-${orderId.substring(0, 8).toUpperCase()}\n\n'
-            'The business will update the order and payment status.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Continue shopping'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _openMyOrders();
-              },
-              child: const Text('View my orders'),
-            ),
-          ],
+  /// Opens the cart page. It shares the same cart map, so changes made
+  /// there (quantities, removals) are kept. After a successful checkout
+  /// it returns the new order id.
+  Future<void> _openCart() async {
+    final orderId = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CustomerCartScreen(
+          products: _products,
+          cart: _cart,
+          pickupEnabled: _shopSettings['pickup_enabled'] != false,
+          deliveryEnabled: _shopSettings['delivery_enabled'] == true,
+          deliveryFee: (_shopSettings['delivery_fee'] as num?)?.toDouble() ?? 0,
+          pickupAddress: _shopSettings['pickup_address'] as String?,
+          savedAddress: _shopSettings['address'] as String?,
         ),
-      );
-    } catch (e) {
-      if (!mounted) return;
+      ),
+    );
 
-      setState(() => _checkingOut = false);
-      _showMessage('Checkout failed: ${Db.errorMessage(e)}');
-    }
+    if (!mounted) return;
+    setState(() {}); // show any cart changes
+
+    if (orderId == null) return;
+
+    setState(() => _cart.clear());
+    await _loadProducts(); // fresh stock numbers
+
+    if (mounted) _showOrderPlaced(orderId);
+  }
+
+  void _showOrderPlaced(String orderId) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(
+          Icons.check_circle,
+          color: Colors.green,
+          size: 55,
+        ),
+        title: const Text('Order placed successfully!'),
+        content: Text(
+          'Your invoice number is:\n'
+          'INV-${orderId.substring(0, 8).toUpperCase()}\n\n'
+          'The business will update the order and payment status.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Continue shopping'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _openMyOrders();
+            },
+            child: const Text('View my orders'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showMessage(String message) {
@@ -366,219 +417,181 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Container(
-              width: 55,
-              height: 55,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openProduct(product),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              StoredImage(
+                path: product.imagePath,
+                width: 72,
+                height: 72,
+                fit: BoxFit.contain,
+                placeholderIcon: Icons.inventory_2_outlined,
               ),
-              child: const Icon(Icons.inventory_2_outlined, size: 28),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product.name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    'RM ${product.price.toStringAsFixed(2)}',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.bold,
+                    if ((product.category ?? '').isNotEmpty)
+                      Text(
+                        product.category!,
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 12,
+                        ),
+                      ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'RM ${product.price.toStringAsFixed(2)}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    outOfStock ? 'Out of stock' : '${product.stock} available',
-                    style: TextStyle(
-                      color: outOfStock ? Colors.red : Colors.grey,
-                      fontSize: 12,
+                    const SizedBox(height: 4),
+                    Text(
+                      outOfStock
+                          ? 'Out of stock'
+                          : '${product.stock} available',
+                      style: TextStyle(
+                        color: outOfStock ? Colors.red : Colors.grey,
+                        fontSize: 12,
+                      ),
                     ),
-                  ),
-                ],
+                    if (quantity > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle,
+                            size: 14,
+                            color: Color(0xFF159B77),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$quantity in your cart',
+                            style: const TextStyle(
+                              color: Color(0xFF159B77),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
-            if (quantity == 0)
-              FilledButton(
-                onPressed: outOfStock ? null : () => _addToCart(product),
-                child: const Text('Add'),
-              )
-            else
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => _removeFromCart(product),
-                    icon: const Icon(Icons.remove_circle_outline),
-                  ),
-                  Text(
-                    '$quantity',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: quantity >= product.stock
-                        ? null
-                        : () => _addToCart(product),
-                    icon: const Icon(Icons.add_circle_outline),
-                  ),
-                ],
+              // Always "Add to cart"; quantities are changed in the cart.
+              FilledButton.icon(
+                onPressed: outOfStock || quantity >= product.stock
+                    ? null
+                    : () => _addToCart(product),
+                icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                label: Text(outOfStock ? 'Sold out' : 'Add to cart'),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildCartSection() {
-    final cartProducts =
-        _products.where((product) => _quantity(product) > 0).toList();
-
-    return Card(
-      margin: const EdgeInsets.only(top: 20, bottom: 24),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.shopping_cart_outlined),
-                SizedBox(width: 8),
-                Text(
-                  'Your Cart',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            if (cartProducts.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('Your cart is empty. Add some products.'),
-              )
-            else
-              ...cartProducts.map((product) {
-                final quantity = _quantity(product);
-                final subtotal = product.price * quantity;
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 7),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${product.name} × $quantity',
-                        ),
-                      ),
-                      Text('RM ${subtotal.toStringAsFixed(2)}'),
-                    ],
-                  ),
-                );
-              }),
-            const Divider(height: 28),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Total',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  'RM ${_cartTotal.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Payment Method',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _paymentMethod,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-              ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'Cash',
-                  child: Text('Cash'),
-                ),
-                DropdownMenuItem(
-                  value: 'Bank Transfer',
-                  child: Text('Bank Transfer'),
-                ),
-                DropdownMenuItem(
-                  value: 'Online Payment',
-                  child: Text('Online Payment'),
-                ),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _paymentMethod = value);
-                }
-              },
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Order Notes (Optional)',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _notesController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: 'Add delivery instructions or notes...',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _cart.isEmpty || _checkingOut ? null : _checkout,
-                icon: _checkingOut
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : const Icon(Icons.shopping_bag_outlined),
-                label: Text(
-                  _checkingOut ? 'Placing Order...' : 'Place Order',
-                ),
-              ),
-            ),
-          ],
+  /// Shop logo + welcome text at the top of the catalogue.
+  Widget _buildShopHeader() {
+    return Row(
+      children: [
+        StoredImage(
+          path: _businessLogoPath,
+          width: 60,
+          height: 60,
+          radius: 16,
+          placeholderIcon: Icons.storefront_outlined,
         ),
-      ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _customerName == null ? 'Welcome!' : 'Welcome, $_customerName!',
+                style: const TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (_businessName != null) ...[
+                const SizedBox(height: 4),
+                Text('Shopping at $_businessName'),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Search box + category chips.
+  Widget _buildCatalogueFilters() {
+    final categories = _categories;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _searchController,
+          onChanged: (value) =>
+              setState(() => _search = value.trim().toLowerCase()),
+          decoration: InputDecoration(
+            hintText: 'Search products...',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _search.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear',
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _search = '');
+                    },
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+          ),
+        ),
+        if (categories.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('All'),
+                selected: _category == null,
+                onSelected: (_) => setState(() => _category = null),
+              ),
+              ...categories.map(
+                (c) => ChoiceChip(
+                  label: Text(c),
+                  selected: _category == c,
+                  onSelected: (_) => setState(
+                    () => _category = _category == c ? null : c,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
@@ -763,10 +776,28 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         title: const Text('Customer Portal'),
         actions: [
           if (_linked)
+            NotificationsBell(
+              unread: _unread.count,
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const NotificationsScreen(),
+                ),
+              ),
+            ),
+          if (_linked)
             IconButton(
               tooltip: 'My profile',
               onPressed: _openProfile,
-              icon: const Icon(Icons.person_outline_rounded),
+              icon: _avatarPath == null
+                  ? const Icon(Icons.person_outline_rounded)
+                  : StoredImage(
+                      path: _avatarPath,
+                      width: 30,
+                      height: 30,
+                      radius: 15,
+                      placeholderIcon: Icons.person_outline_rounded,
+                    ),
             ),
           if (_linked)
             IconButton(
@@ -775,14 +806,13 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
               icon: const Icon(Icons.receipt_long_outlined),
             ),
           if (_linked)
-            Padding(
-              padding: const EdgeInsets.only(right: 18),
-              child: Center(
-                child: Badge(
-                  label: Text('$_cartItemCount'),
-                  isLabelVisible: _cartItemCount > 0,
-                  child: const Icon(Icons.shopping_cart_outlined),
-                ),
+            IconButton(
+              tooltip: 'Cart',
+              onPressed: _openCart,
+              icon: Badge(
+                label: Text('$_cartItemCount'),
+                isLabelVisible: _cartItemCount > 0,
+                child: const Icon(Icons.shopping_cart_outlined),
               ),
             ),
           IconButton(
@@ -795,6 +825,26 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         ],
       ),
       body: _buildBody(),
+      // "View cart" bar whenever something is in the cart.
+      bottomNavigationBar: _linked && _cartItemCount > 0
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  height: 54,
+                  child: FilledButton.icon(
+                    onPressed: _openCart,
+                    icon: const Icon(Icons.shopping_cart_checkout_rounded),
+                    label: Text(
+                      'View cart  •  $_cartItemCount '
+                      '${_cartItemCount == 1 ? 'item' : 'items'}  •  '
+                      '${money.format(_cartTotal)}',
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
     );
   }
 
@@ -803,45 +853,64 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       onRefresh: _loadProducts,
       child: _products.isEmpty
           ? ListView(
-              children: const [
-                SizedBox(height: 150),
-                Icon(Icons.inventory_2_outlined, size: 60),
-                SizedBox(height: 16),
-                Center(
-                  child: Text('No products available'),
+              padding: const EdgeInsets.all(16),
+              children: [
+                _buildShopHeader(),
+                const SizedBox(height: 100),
+                const Icon(Icons.inventory_2_outlined, size: 60),
+                const SizedBox(height: 16),
+                const Center(
+                  child: Text(
+                    'No products yet',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Center(
+                  child: Text(
+                    'This shop has not added any products yet. '
+                    'Pull down to refresh later.',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ],
             )
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                _buildShopHeader(),
+                const SizedBox(height: 20),
+                _buildCatalogueFilters(),
+                const SizedBox(height: 18),
                 Text(
-                  _customerName == null
-                      ? 'Welcome!'
-                      : 'Welcome, $_customerName!',
+                  _search.isEmpty && _category == null
+                      ? 'Available Products'
+                      : '${_visibleProducts.length} matching products',
                   style: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _businessName == null
-                      ? 'Browse products and place your order.'
-                      : 'Shopping at $_businessName. '
-                          'Browse products and place your order.',
-                ),
-                const SizedBox(height: 22),
-                const Text(
-                  'Available Products',
-                  style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Tap a product to see photos and details.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
                 const SizedBox(height: 12),
-                ..._products.map(_buildProductCard),
-                _buildCartSection(),
+                if (_visibleProducts.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 30),
+                    child: Center(
+                      child: Text('No products match your search.'),
+                    ),
+                  )
+                else
+                  ..._visibleProducts.map(_buildProductCard),
+                // Room so the "View cart" bar never hides the last product.
+                const SizedBox(height: 90),
               ],
             ),
     );

@@ -4,6 +4,7 @@ import 'customers_screen.dart';
 import 'dashboard_screen.dart';
 import 'invitations_screen.dart';
 import 'invoices_screen.dart';
+import 'notifications_screen.dart';
 import 'orders_screen.dart';
 import 'products_screen.dart';
 import 'reports_screen.dart';
@@ -37,7 +38,50 @@ class _HomeShellState extends State<HomeShell> {
     const ReportsScreen(),
     const CustomersScreen(),
     const InvitationsScreen(),
+    const NotificationsScreen(showAppBar: false),
   ];
+
+  /// Index of the Notifications page in [_pages] / [_items].
+  static const _notificationsIndex = 8;
+
+  /// Live unread count for the badge.
+  final UnreadNotificationsCounter _unread = UnreadNotificationsCounter();
+
+  @override
+  void initState() {
+    super.initState();
+    _unread.start();
+  }
+
+  @override
+  void dispose() {
+    _unread.dispose();
+    super.dispose();
+  }
+
+  /// Small red number shown next to "Notifications".
+  Widget _unreadBadge() {
+    return ValueListenableBuilder<int>(
+      valueListenable: _unread.count,
+      builder: (context, count, _) => count == 0
+          ? const SizedBox.shrink()
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD75E70),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                count > 99 ? '99+' : '$count',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+    );
+  }
 
   final List<_NavigationItem> _items = const [
     _NavigationItem(
@@ -79,6 +123,11 @@ class _HomeShellState extends State<HomeShell> {
       label: 'Invitations',
       icon: Icons.person_add_alt_outlined,
       selectedIcon: Icons.person_add_alt_1_rounded,
+    ),
+    _NavigationItem(
+      label: 'Notifications',
+      icon: Icons.notifications_none_rounded,
+      selectedIcon: Icons.notifications_rounded,
     ),
   ];
 
@@ -156,7 +205,7 @@ class _HomeShellState extends State<HomeShell> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (sheetContext) {
-        const moreItems = [2, 4, 5, 6];
+        const moreItems = [2, 4, 5, 6, 7, _notificationsIndex];
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -211,12 +260,22 @@ class _HomeShellState extends State<HomeShell> {
                       fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                     ),
                   ),
-                  trailing: selected
-                      ? const Icon(Icons.check_circle_rounded, color: _teal)
-                      : const Icon(
-                          Icons.chevron_right_rounded,
-                          color: _muted,
-                        ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (index == _notificationsIndex) _unreadBadge(),
+                      const SizedBox(width: 6),
+                      selected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: _teal,
+                            )
+                          : const Icon(
+                              Icons.chevron_right_rounded,
+                              color: _muted,
+                            ),
+                    ],
+                  ),
                   onTap: () {
                     Navigator.of(sheetContext).pop();
                     _selectPage(index);
@@ -458,6 +517,10 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                   ),
                 ),
+                if (index == _notificationsIndex) ...[
+                  _unreadBadge(),
+                  const SizedBox(width: 6),
+                ],
                 if (selected)
                   Container(
                     width: 5,

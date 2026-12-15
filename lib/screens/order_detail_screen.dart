@@ -53,6 +53,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         return const Color(0xFF159B77);
       case 'processing':
         return const Color(0xFF5575D9);
+      case 'ready':
+        return const Color(0xFF0F9D8A);
+      case 'shipped':
+        return const Color(0xFF8A5CD6);
       case 'pending':
         return const Color(0xFFE39A35);
       case 'cancelled':
@@ -883,6 +887,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             value:
                 '${order.items.fold<int>(0, (sum, item) => sum + item.quantity)}',
           ),
+          if (order.deliveryFee > 0) ...[
+            const SizedBox(height: 13),
+            _TotalRow(
+              label: 'Items subtotal',
+              value: money.format(order.total - order.deliveryFee),
+            ),
+            const SizedBox(height: 13),
+            _TotalRow(
+              label: 'Delivery fee',
+              value: money.format(order.deliveryFee),
+            ),
+          ],
           const SizedBox(height: 13),
           _TotalRow(
             label: 'Grand total',
@@ -923,6 +939,26 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             label: 'Invoice number',
             value: order.invoiceNo,
           ),
+          if (order.fulfillment != null) ...[
+            const SizedBox(height: 17),
+            _InfoRow(
+              icon: order.isDelivery
+                  ? Icons.local_shipping_outlined
+                  : Icons.storefront_outlined,
+              label: 'Pickup or delivery',
+              value: order.isDelivery
+                  ? 'Delivery (${money.format(order.deliveryFee)})'
+                  : 'Customer will pick up',
+            ),
+          ],
+          if (order.isDelivery && (order.deliveryAddress ?? '').isNotEmpty) ...[
+            const SizedBox(height: 17),
+            _InfoRow(
+              icon: Icons.location_on_outlined,
+              label: 'Delivery address',
+              value: order.deliveryAddress!,
+            ),
+          ],
         ],
       ),
     );
