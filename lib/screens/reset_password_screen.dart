@@ -2,20 +2,23 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config.dart';
 import '../utils.dart';
 
 const Color _navy = Color(0xFF14243A);
 const Color _teal = Color(0xFF0F8B83);
 const Color _muted = Color(0xFF718096);
 
+/// The OrderFlow website. Reset links in the email always open this site.
+const String _webAppUrl = 'https://orderflow-my.netlify.app';
+
 /// "Forgot password?" dialog.
 ///
-/// Step 1: the user types their email and we ask Supabase to send a reset
-/// email. Step 2: the user types the code from that email.
-///
-/// When the code (or the link in the email) is accepted, Supabase signs the
-/// user in and sends the "passwordRecovery" event. main.dart listens for it
-/// and opens [SetNewPasswordScreen].
+/// The user types their email and Supabase sends a reset link. The link
+/// opens the OrderFlow website, signs the user in for this one purpose and
+/// sends the "passwordRecovery" event. main.dart listens for it and opens
+/// [SetNewPasswordScreen]. Android users reset on the website and then sign
+/// in to the app with the new password.
 class ForgotPasswordDialog extends StatefulWidget {
   final String initialEmail;
 
@@ -35,9 +38,8 @@ class ForgotPasswordDialog extends StatefulWidget {
 class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _email;
-  final _code = TextEditingController();
 
-  bool _codeSent = false;
+  bool _sent = false;
   bool _loading = false;
 
   @override
@@ -49,7 +51,6 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
   @override
   void dispose() {
     _email.dispose();
-    _code.dispose();
     super.dispose();
   }
 
@@ -57,20 +58,31 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
     if (_loading || !_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
 
+    // A small extra client that uses the "implicit" flow only for this email.
+    // The app's normal client uses PKCE, whose reset link only works in the
+    // same browser that asked for it. With the implicit flow the link works
+    // on any device, for example on the phone of an Android user.
+    final resetClient = SupabaseClient(
+      supabaseUrl,
+      supabaseAnonKey,
+      authOptions: const AuthClientOptions(
+        authFlowType: AuthFlowType.implicit,
+        autoRefreshToken: false,
+      ),
+    );
+
     try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(
+      await resetClient.auth.resetPasswordForEmail(
         _email.text.trim(),
-        // On the web the link in the email opens this website again.
-        // (The Android app uses the code instead, so no link is needed.)
-        redirectTo: kIsWeb ? '${Uri.base.origin}/' : null,
+        redirectTo: kIsWeb ? '${Uri.base.origin}/' : '$_webAppUrl/',
       );
       if (!mounted) return;
-      setState(() => _codeSent = true);
+      setState(() => _sent = true);
     } on AuthException catch (e) {
       if (!mounted) return;
-      // Too many requests in a short time
+      // Too many emails in a short time
       if (e.statusCode == '429') {
-        toast(context, 'Please wait a minute before asking for another email.');
+        toast(context, 'Please wait a little before asking for another email.');
       } else {
         toast(context, e.message);
       }
@@ -79,31 +91,7 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
         toast(context, 'Could not send the email. Check your connection.');
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _verifyCode() async {
-    if (_loading || !_formKey.currentState!.validate()) return;
-    setState(() => _loading = true);
-
-    try {
-      await Supabase.instance.client.auth.verifyOTP(
-        type: OtpType.recovery,
-        email: _email.text.trim(),
-        token: _code.text.trim(),
-      );
-      // Success: main.dart now shows the "Set a new password" screen.
-      if (mounted) Navigator.of(context).pop();
-    } on AuthException catch (_) {
-      if (mounted) {
-        toast(context, 'This code is wrong or has expired. Try again.');
-      }
-    } catch (_) {
-      if (mounted) {
-        toast(context, 'Could not check the code. Check your connection.');
-      }
-    } finally {
+      await resetClient.dispose();
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -123,90 +111,84 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                _codeSent
-                    ? 'If an account exists for this email, we have sent a '
-                        'reset email. Enter the code from the email below.'
-                        '${kIsWeb ? ' You can also click the link in the '
-                            'email in this browser.' : ''}'
-                    : 'Enter the email you use for OrderFlow. We will send '
-                        'you a code to reset your password.',
-                style: const TextStyle(color: _muted, height: 1.5),
-              ),
-              const SizedBox(height: 18),
-              TextFormField(
-                controller: _email,
-                enabled: !_loading && !_codeSent,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                decoration: const InputDecoration(
-                  labelText: 'Email address',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
+              if (_sent) ...[
+                const Icon(Icons.mark_email_read_outlined,
+                    size: 42, color: _teal),
+                const SizedBox(height: 12),
+                Text(
+                  'If an account exists for ${_email.text.trim()}, we have '
+                  'sent a reset link. Open the email and click the link. '
+                  'It opens the OrderFlow website, where you choose a new '
+                  'password.'
+                  '${kIsWeb ? '' : ' Then sign in here with your new password.'}',
+                  style: const TextStyle(color: _muted, height: 1.5),
                 ),
-                validator: (value) {
-                  final email = value?.trim() ?? '';
-                  final valid =
-                      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
-                  return valid ? null : 'Enter a valid email address';
-                },
-                onFieldSubmitted: (_) => _sendEmail(),
-              ),
-              if (_codeSent) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: 8),
+                const Text(
+                  'No email? Check your spam folder.',
+                  style: TextStyle(color: _muted, fontSize: 12),
+                ),
+              ] else ...[
+                const Text(
+                  'Enter the email you use for OrderFlow. We will send you '
+                  'a link to reset your password.',
+                  style: TextStyle(color: _muted, height: 1.5),
+                ),
+                const SizedBox(height: 18),
                 TextFormField(
-                  controller: _code,
+                  controller: _email,
                   enabled: !_loading,
                   autofocus: true,
-                  keyboardType: TextInputType.number,
-                  autofillHints: const [AutofillHints.oneTimeCode],
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
                   decoration: const InputDecoration(
-                    labelText: 'Code from the email',
-                    prefixIcon: Icon(Icons.pin_outlined),
+                    labelText: 'Email address',
+                    prefixIcon: Icon(Icons.mail_outline_rounded),
                   ),
                   validator: (value) {
-                    final code = value?.trim() ?? '';
-                    return RegExp(r'^[0-9]{6,10}$').hasMatch(code)
-                        ? null
-                        : 'Enter the code from the email';
+                    final email = value?.trim() ?? '';
+                    final valid =
+                        RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
+                    return valid ? null : 'Enter a valid email address';
                   },
-                  onFieldSubmitted: (_) => _verifyCode(),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: _loading ? null : _sendEmail,
-                    child: const Text('Send the email again'),
-                  ),
+                  onFieldSubmitted: (_) => _sendEmail(),
                 ),
               ],
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _loading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _loading ? null : (_codeSent ? _verifyCode : _sendEmail),
-          child: _loading
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : Text(_codeSent ? 'Continue' : 'Send reset email'),
-        ),
-      ],
+      actions: _sent
+          ? [
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('OK'),
+              ),
+            ]
+          : [
+              TextButton(
+                onPressed: _loading ? null : () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: _loading ? null : _sendEmail,
+                child: _loading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Send reset link'),
+              ),
+            ],
     );
   }
 }
 
-/// Shown after the reset code or reset link was accepted.
+/// Shown after the reset link was opened.
 /// The user is signed in for this one purpose and must choose a new password.
 class SetNewPasswordScreen extends StatefulWidget {
   /// Called when the password was changed (the user stays signed in).
