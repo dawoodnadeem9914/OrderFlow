@@ -7,6 +7,7 @@ import '../services/db.dart';
 import '../utils.dart';
 import 'privacy_policy_screen.dart';
 import 'reset_password_screen.dart';
+import 'verify_email_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -133,16 +134,37 @@ class _AuthScreenState extends State<AuthScreen> {
                 },
         );
 
+        // When email confirmation is on, there is no session yet:
+        // the user must type the code we just emailed them.
         if (result.session == null && mounted) {
-          toast(
-            context,
-            'Account created. Check your email to confirm, then log in.',
-          );
+          final email = _email.text.trim();
           setState(() => _isLogin = true);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => VerifyEmailScreen(email: email),
+            ),
+          );
         }
       }
     } on AuthException catch (e) {
-      if (mounted) toast(context, e.message);
+      if (!mounted) return;
+      // Signing in before confirming the email: send a new code and
+      // open the confirm page.
+      if (_isLogin && e.code == 'email_not_confirmed') {
+        toast(context, 'Please confirm your email first.');
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => VerifyEmailScreen(
+              email: _email.text.trim(),
+              sendCodeOnOpen: true,
+            ),
+          ),
+        );
+      } else {
+        toast(context, e.message);
+      }
     } catch (e) {
       if (mounted) toast(context, Db.errorMessage(e));
     } finally {

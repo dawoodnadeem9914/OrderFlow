@@ -131,7 +131,7 @@ mindmap
 
 | Module | Capabilities |
 |---|---|
-| **📝 Sign up** | *I'm a customer* / *I run a business* · **live check** that email and phone are not already registered · **forgot password** (code by email, then a new password) |
+| **📝 Sign up** | *I'm a customer* / *I run a business* · **live check** that email and phone are not already registered · **email confirmed with a code** · **forgot password** (code by email, then a new password) |
 | **🏬 Marketplace** | Every listed shop and its products · search products or shops · categories · shop pages with pickup address and delivery fee |
 | **🛒 Cart** | Products from **many shops in one cart** · **saved in the database** (kept after sign-out, on any device) |
 | **💳 Checkout** | **One “Place order” button** → **one order per shop**, all-or-nothing · pickup/delivery chosen per shop |
@@ -542,6 +542,7 @@ OrderFlow/
 │   └── screens/
 │       ├── auth_screen.dart          # Sign in / create account
 │       ├── reset_password_screen.dart # Forgot password: email → code → new password
+│       ├── verify_email_screen.dart  # Confirm email with a code after sign-up
 │       ├── home_shell.dart           # Owner navigation
 │       ├── dashboard_screen.dart     # Owner dashboard
 │       ├── orders_screen.dart        # Orders list + CSV
