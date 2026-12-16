@@ -19,7 +19,7 @@
 ![Migrations](https://img.shields.io/badge/DB%20migrations-16-14243A)
 ![Course](https://img.shields.io/badge/UPM-SSW3401-8A1538)
 
-[**🌐 Live Web App**](https://orderflow-sme.netlify.app) · [**📱 Download APK**](https://drive.google.com/file/d/1W5ds4QnowusIOIG_Ta2_sDOBDIcVqwAQ/view?usp=sharing) · [**📖 Setup Guide**](#-installation-and-configuration) · [**🗄️ Database**](#-database-design)
+[**🌐 Live Web App**](https://orderflow-my.netlify.app) · [**📱 Download APK**](https://drive.google.com/file/d/1W5ds4QnowusIOIG_Ta2_sDOBDIcVqwAQ/view?usp=sharing) · [**📖 Setup Guide**](#-installation-and-configuration) · [**🗄️ Database**](#-database-design)
 
 </div>
 
@@ -131,7 +131,7 @@ mindmap
 
 | Module | Capabilities |
 |---|---|
-| **📝 Sign up** | *I'm a customer* / *I run a business* · **live check** that email and phone are not already registered |
+| **📝 Sign up** | *I'm a customer* / *I run a business* · **live check** that email and phone are not already registered · **forgot password** (code or link by email) |
 | **🏬 Marketplace** | Every listed shop and its products · search products or shops · categories · shop pages with pickup address and delivery fee |
 | **🛒 Cart** | Products from **many shops in one cart** · **saved in the database** (kept after sign-out, on any device) |
 | **💳 Checkout** | **One “Place order” button** → **one order per shop**, all-or-nothing · pickup/delivery chosen per shop |
@@ -399,7 +399,7 @@ flowchart LR
 
 | Layer | Protection |
 |---|---|
-| **Authentication** | Supabase Auth; live duplicate email/phone check at sign-up |
+| **Authentication** | Supabase Auth; live duplicate email/phone check at sign-up; password reset by email code or link |
 | **Row Level Security** | On every table; owners only see their own shop; customers only their own account, orders and the products of shops they may see |
 | **Server-side validation** | Prices, stock, customer IDs and roles from the app are **never trusted**; RPC functions re-check everything |
 | **Invitations** | Single-use, expiring, revocable; other customers' tokens are never exposed |
@@ -541,6 +541,7 @@ OrderFlow/
 │   │   └── customer_portal_invitation_button.dart
 │   └── screens/
 │       ├── auth_screen.dart          # Sign in / create account
+│       ├── reset_password_screen.dart # Forgot password + set new password
 │       ├── home_shell.dart           # Owner navigation
 │       ├── dashboard_screen.dart     # Owner dashboard
 │       ├── orders_screen.dart        # Orders list + CSV

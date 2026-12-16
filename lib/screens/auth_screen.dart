@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/db.dart';
 import '../utils.dart';
 import 'privacy_policy_screen.dart';
+import 'reset_password_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -506,7 +507,23 @@ class _AuthScreenState extends State<AuthScreen> {
                   ? 'Password must be at least 6 characters'
                   : null,
             ),
-            const SizedBox(height: 26),
+            if (_isLogin)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _loading
+                      ? null
+                      : () => ForgotPasswordDialog.show(
+                            context,
+                            email: _email.text,
+                          ),
+                  child: const Text(
+                    'Forgot password?',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            SizedBox(height: _isLogin ? 12 : 26),
             SizedBox(
               height: 54,
               child: FilledButton(

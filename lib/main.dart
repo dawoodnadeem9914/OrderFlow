@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -5,6 +7,7 @@ import 'config.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/customer_portal_screen.dart';
+import 'screens/reset_password_screen.dart';
 
 const Color _navy = Color(0xFF172B4D);
 const Color _teal = Color(0xFF0F9D8A);
@@ -213,21 +216,67 @@ class OrderFlowApp extends StatelessWidget {
           ),
         ),
       ),
-      home: StreamBuilder<AuthState>(
-        stream: Supabase.instance.client.auth.onAuthStateChange,
-        builder: (context, snapshot) {
-          final session = Supabase.instance.client.auth.currentSession;
+      home: const _AuthGate(),
+    );
+  }
+}
 
-          if (session == null) {
-            return const AuthScreen();
-          }
+/// Decides which screen to show:
+/// not signed in -> sign-in screen,
+/// opened from a password reset email -> "Set a new password",
+/// otherwise -> owner or customer app (by role).
+class _AuthGate extends StatefulWidget {
+  const _AuthGate();
 
-          return _RoleRouter(
-            key: ValueKey(session.user.id),
-            userId: session.user.id,
-          );
-        },
-      ),
+  @override
+  State<_AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<_AuthGate> {
+  late final StreamSubscription<AuthState> _authSub;
+
+  /// True after a reset code or reset link was accepted, until the user
+  /// saves a new password or signs out.
+  bool _resettingPassword = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSub = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      if (!mounted) return;
+      setState(() {
+        if (data.event == AuthChangeEvent.passwordRecovery) {
+          _resettingPassword = true;
+        } else if (data.event == AuthChangeEvent.signedOut) {
+          _resettingPassword = false;
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = Supabase.instance.client.auth.currentSession;
+
+    if (session == null) {
+      return const AuthScreen();
+    }
+
+    if (_resettingPassword) {
+      return SetNewPasswordScreen(
+        onDone: () => setState(() => _resettingPassword = false),
+      );
+    }
+
+    return _RoleRouter(
+      key: ValueKey(session.user.id),
+      userId: session.user.id,
     );
   }
 }
