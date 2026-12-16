@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/account.dart';
 import '../services/db.dart';
 import '../services/images.dart';
 import '../utils.dart';
+import 'privacy_policy_screen.dart';
 
 /// Owner: shop name, logo, shop join code and pickup & delivery.
 /// (Invitations have their own page: invitations_screen.dart.)
@@ -359,6 +361,8 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
                         const SizedBox(height: 16),
                         right,
                       ],
+                      const SizedBox(height: 16),
+                      _buildAccountCard(),
                     ],
                   ),
                 ),
@@ -684,6 +688,44 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
                 icon: const Icon(Icons.autorenew_rounded, size: 18),
                 label: const Text('New code'),
               ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// Privacy policy + delete account (Google Play requirement).
+  Widget _buildAccountCard() {
+    return _settingsCard(
+      icon: Icons.manage_accounts_outlined,
+      title: 'Account',
+      subtitle: 'Privacy and your account',
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const PrivacyPolicyScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.privacy_tip_outlined, size: 18),
+              label: const Text('Privacy policy'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () => confirmDeleteAccount(context, isOwner: true),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFD64545),
+                side: const BorderSide(color: Color(0x66D64545)),
+              ),
+              icon: const Icon(Icons.delete_forever_outlined, size: 18),
+              label: const Text('Delete my account'),
             ),
           ],
         ),

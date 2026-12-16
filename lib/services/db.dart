@@ -33,6 +33,41 @@ class Db {
     }
   }
 
+  // ---- Reports (Owner) ----
+
+  /// All report numbers for one period, calculated by the database.
+  /// [to] is exclusive. Cancelled orders are not counted in sales.
+  static Future<Map<String, dynamic>> salesReport({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final result = await _c.rpc(
+      'sales_report',
+      params: {
+        'p_from': from.toUtc().toIso8601String(),
+        'p_to': to.toUtc().toIso8601String(),
+        'p_tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
+      },
+    );
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  // ---- Account ----
+
+  /// Deletes the signed-in account (Google Play requirement).
+  /// Owners: the whole business. Customers: their account; shops keep
+  /// their own order records. Call signOutAfterDelete() afterwards.
+  static Future<void> deleteMyAccount() => _c.rpc('delete_my_account');
+
+  /// Clears the local session of an account that no longer exists.
+  static Future<void> signOutAfterDelete() async {
+    try {
+      await _c.auth.signOut();
+    } catch (_) {
+      // The server already forgot the user; local sign-out still happens.
+    }
+  }
+
   /// Sign-up: is this email / phone already used by another account?
   /// Returns {'email_taken': bool, 'phone_taken': bool}.
   static Future<Map<String, bool>> signupCheck({
@@ -251,16 +286,77 @@ class Db {
   }
 
   /// Turns a Supabase error into a short message for the user.
+  /// Turns any error into a short message a normal person understands.
   static String errorMessage(Object error) {
-    if (error is PostgrestException) return error.message;
-    if (error is AuthException) return error.message;
+    final text = error.toString();
+
+    // No internet / server unreachable (web and mobile wording differ)
+    const offlineSigns = [
+      'SocketException',
+      'ClientException',
+      'Failed host lookup',
+      'Failed to fetch',
+      'XMLHttpRequest',
+      'NetworkError',
+      'Connection refused',
+      'Connection closed',
+      'Network is unreachable',
+    ];
+    if (offlineSigns.any(text.contains)) {
+      return 'No internet connection. Check your connection and try again.';
+    }
+    if (text.contains('TimeoutException')) {
+      return 'The server took too long to answer. Please try again.';
+    }
+
+    if (error is PostgrestException) return _friendlyDatabaseMessage(error);
+    if (error is AuthException) {
+      if (error.message.toLowerCase().contains('jwt')) {
+        return 'Your session has expired. Please sign in again.';
+      }
+      return error.message;
+    }
     if (error is StorageException) {
       // e.g. a file over the 2 MB limit rejected by Supabase Storage
       return error.statusCode == '413'
           ? 'Image is larger than 2 MB. Please choose a smaller image.'
           : error.message;
     }
-    return error.toString();
+    // Messages the app itself raises, e.g. Exception('Please sign in first.')
+    if (text.startsWith('Exception: ')) return text.substring(11);
+    return 'Something went wrong. Please try again.';
+  }
+
+  /// Our own database messages are already friendly; technical ones
+  /// (constraints, security rules) are translated.
+  static String _friendlyDatabaseMessage(PostgrestException error) {
+    final message = error.message;
+    final lower = message.toLowerCase();
+
+    if (lower.contains('jwt')) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (lower.contains('row-level security') ||
+        lower.contains('permission denied')) {
+      return 'You are not allowed to do that.';
+    }
+    if (lower.contains('violates foreign key')) {
+      return 'This is still used by other records, so it cannot be '
+          'changed or deleted.';
+    }
+    if (lower.contains('duplicate key')) {
+      return 'This already exists.';
+    }
+    if (lower.contains('violates check constraint') ||
+        lower.contains('invalid input syntax')) {
+      return 'Some details are not valid. Please check and try again.';
+    }
+    if (lower.contains('could not find the function') ||
+        lower.contains('does not exist')) {
+      return 'The app and the database are out of step. Please run the '
+          'latest database update.';
+    }
+    return message;
   }
 
   // ---- Products (Owner) ----
@@ -278,6 +374,7 @@ class Db {
     String? description,
     String? category,
     String? imagePath,
+    int? lowStockLevel,
   }) async {
     final data = {
       'name': name,
@@ -286,6 +383,7 @@ class Db {
       'description': description,
       'category': category,
       'image_path': imagePath,
+      if (lowStockLevel != null) 'low_stock_level': lowStockLevel,
     };
 
     if (id == null) {

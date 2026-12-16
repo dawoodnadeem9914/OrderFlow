@@ -162,7 +162,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             final topProducts = quantity.entries.toList()
               ..sort((a, b) => b.value.compareTo(a.value));
 
-            final lowStock = products.where((p) => p.stock <= 5).toList()
+            final lowStock = products
+                .where((p) => p.stock <= p.lowStockLevel)
+                .toList()
               ..sort((a, b) => a.stock.compareTo(b.stock));
 
             final recentOrders = [...orders]
@@ -679,7 +681,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 icon: Icons.inventory_2_rounded,
                                 title: 'Inventory alerts',
                                 subtitle:
-                                    'Products with 5 or fewer items remaining',
+                                    'Products at or below their warning level',
                               ),
                               const SizedBox(height: 23),
                               if (lowStock.isEmpty)

@@ -1,1014 +1,744 @@
-# OrderFlow | SME Order Management System
+<div align="center">
 
-<p align="center">
-  <img src="screenshots/dashboard.png" alt="OrderFlow Dashboard" width="100%">
-</p>
+<img src="web/icons/Icon-192.png" alt="OrderFlow logo" width="96" />
 
-<p align="center">
-  <strong>A smarter way to manage customers, orders, inventory and daily business operations.</strong>
-</p>
+# OrderFlow
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Flutter-Framework-02569B?logo=flutter&logoColor=white" alt="Flutter">
-  <img src="https://img.shields.io/badge/Dart-Language-0175C2?logo=dart&logoColor=white" alt="Dart">
-  <img src="https://img.shields.io/badge/Supabase-Backend-3FCF8E?logo=supabase&logoColor=white" alt="Supabase">
-  <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
-  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Web-brightgreen" alt="Platforms">
-  <img src="https://img.shields.io/badge/Course-SSW3401-orange" alt="Course">
-</p>
+### SME Order Management System & Multi-Shop Marketplace
 
----
+*Orders, stock, customers, invoices and an online marketplace for small businesses, in one Flutter app.*
 
-## 🚀 Live Demo & Downloads
+[![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
+[![Supabase](https://img.shields.io/badge/Supabase-Backend-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS%20%2B%20RPC-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org)
 
-Try OrderFlow online or download the Android application.
+![Android](https://img.shields.io/badge/Android-Supported-3DDC84?logo=android&logoColor=white)
+![Web](https://img.shields.io/badge/Web-Supported-0F8B83?logo=googlechrome&logoColor=white)
+![Tests](https://img.shields.io/badge/Functional%20tests-40%2F40%20passed-success)
+![Migrations](https://img.shields.io/badge/DB%20migrations-16-14243A)
+![Course](https://img.shields.io/badge/UPM-SSW3401-8A1538)
 
-| Platform | Link |
-|---|---|
-| 🌐 **Web Application** | [Open OrderFlow](https://orderflow-sme.netlify.app) |
-| 📱 **Android Application** | [Download OrderFlow APK](https://drive.google.com/file/d/1W5ds4QnowusIOIG_Ta2_sDOBDIcVqwAQ/view?usp=sharing) |
+[**🌐 Live Web App**](https://orderflow-sme.netlify.app) · [**📱 Download APK**](https://drive.google.com/file/d/1W5ds4QnowusIOIG_Ta2_sDOBDIcVqwAQ/view?usp=sharing) · [**📖 Setup Guide**](#-installation-and-configuration) · [**🗄️ Database**](#-database-design)
 
-**Note:** The web application works on modern browsers, including Chrome and Safari. The Android APK is only for Android devices. iPhone users can use the web application through Safari.
+</div>
 
 ---
 
-## Table of Contents
+## 📑 Table of Contents
 
-- [About the Project](#-about-the-project)
-- [Project Objectives](#-project-objectives)
-- [Team Members](#-team-members)
-- [Key Features](#-key-features)
-- [Application Preview](#-application-preview)
-- [System Architecture](#-system-architecture)
-- [Database Design and ERD](#-database-design-and-erd)
-- [Application Workflows](#-application-workflows)
-- [Stock Management](#-stock-management)
-- [Security and Data Protection](#-security-and-data-protection)
-- [Technology Stack](#-technology-stack)
-- [Project Structure](#-project-structure)
-- [Installation and Configuration](#-installation-and-configuration)
-- [Database Functions](#-database-functions)
-- [Testing and Evaluation](#-testing-and-evaluation)
-- [Known Limitations](#-known-limitations)
-- [Future Improvements](#-future-improvements)
-- [Course Information](#-course-information)
+| | | |
+|---|---|---|
+| 1. [About the Project](#-about-the-project) | 8. [Order Lifecycle](#-order-lifecycle) | 15. [Project Structure](#-project-structure) |
+| 2. [Highlights](#-highlights) | 9. [Stock Management](#-stock-management--low-stock-alerts) | 16. [Installation](#-installation-and-configuration) |
+| 3. [Team Members](#-team-members) | 10. [Notifications](#-real-time-notifications) | 17. [Database Migrations](#-database-migrations) |
+| 4. [Key Features](#-key-features) | 11. [Duplicate Prevention](#-duplicate-customer-prevention) | 18. [Build & Release](#-build--release) |
+| 5. [Application Preview](#-application-preview) | 12. [Security](#-security-and-data-protection) | 19. [Testing](#-testing-and-evaluation) |
+| 6. [System Architecture](#-system-architecture) | 13. [Database Design](#-database-design) | 20. [Limitations & Roadmap](#-known-limitations) |
+| 7. [User Journeys](#-user-journeys) | 14. [Technology Stack](#-technology-stack) | 21. [Course Information](#-course-information) |
 
 ---
 
 ## 📌 About the Project
 
-**OrderFlow** is a mobile and web application developed to help small and medium-sized businesses manage their daily order operations more efficiently.
+Many small and medium enterprises (SMEs) in Malaysia take orders through **WhatsApp, Instagram, Facebook or walk-ins** and keep track in notebooks or spreadsheets. Orders get lost, stock numbers drift, and it is hard to know who still has to pay.
 
-Many small online sellers receive customer orders through WhatsApp, Instagram and Facebook. Managing orders through different conversations, spreadsheets and manual records can lead to missed orders, inaccurate stock information and difficulties tracking payments.
+**OrderFlow** solves this with **two apps in one**:
 
-OrderFlow addresses these problems by bringing essential business operations together in one application.
+| 🏪 For business owners | 🛍️ For customers |
+|---|---|
+| Run the whole shop: customers, products with photos, orders, stock, payments, PDF invoices, reports and an online shop. | Browse a **marketplace of every listed shop**, fill **one cart from many shops**, check out once and track every order live. |
 
-The system provides a central platform for managing:
+All business rules (prices, stock, delivery fees, who can see what) are enforced **inside the database**, so the system stays correct and secure on every device.
 
-- Customer information
-- Products and inventory
-- Customer orders
-- Order and payment statuses
-- Stock movements
-- PDF invoices
-- Business dashboards and reports
+### 🎯 Project Objectives
 
-The application is developed using Flutter and Dart, with Supabase providing authentication and PostgreSQL database services.
+1. Replace manual order tracking with one reliable digital system for SMEs.
+2. Keep **stock accurate automatically** for every order, edit and cancellation.
+3. Track **payment status** and produce professional **one-page PDF invoices**.
+4. Give owners a clear **dashboard and reports** with **CSV export** for decision making.
+5. Let customers **order online from any shop** with pickup or delivery.
+6. Protect each business's data with **authentication and Row Level Security**.
+7. Work well on **phones, tablets and computers** (Android and Web).
 
-It supports Android devices and desktop web browsers through Flutter Web.
+---
 
-## 🎯 Project Objectives
+## ✨ Highlights
 
-The main objective is to develop an application that makes order management easier and more organised for small online businesses.
+```mermaid
+mindmap
+  root((OrderFlow))
+    Owner app
+      Dashboard and Needs attention
+      Orders and PDF invoices
+      Products with photos
+      Stock history and low-stock alerts
+      Customers and merge duplicates
+      Reports and CSV export
+      Shop settings and marketplace
+    Customer app
+      Multi-shop marketplace
+      Saved cart on every device
+      One checkout, one order per shop
+      Order tracker and alerts
+      Profile and account deletion
+    Platform
+      Supabase Auth
+      PostgreSQL RLS and RPC
+      Triggers
+      Storage 2 MB images
+      Realtime notifications
+```
 
-The specific objectives are to:
-
-1. Centralise customer information and order records.
-2. Provide product and inventory management.
-3. Support orders containing multiple products.
-4. Automatically manage stock when orders are created, edited or cancelled.
-5. Provide payment tracking and order status management.
-6. Generate and share professional PDF invoices.
-7. Provide dashboards and reports for monitoring business performance.
+---
 
 ## 👥 Team Members
 
-**Course:** SSW3401 – Mobile Application Development  
-**Project:** Topic 3 – OrderFlow: SME Order Management  
-**Group:** 01  
-**University:** Universiti Putra Malaysia (UPM)
+<div align="center">
 
-| No. | Team Member |
-|---:|---|
+**Group 01**
+
+| # | Name |
+|:-:|---|
 | 1 | Dawood Nadeem |
 | 2 | Nur Imanina Zafirah binti Kamaruzzaman |
 | 3 | Zeng LiXin |
 | 4 | Fawzia Moradi |
 | 5 | Nurul Izzah Muhammad K.Y.Tiang |
 
-**Lecturer:** Dr. Muhammad Daniel Hafiz bin Abdullah
-
-## ✨ Key Features
-
-### 1. Customer Management
-- Add, edit and delete customer records.
-- Store customer names, phone numbers and addresses.
-- Record the ordering channel, such as WhatsApp, Instagram, Facebook, Walk-in or Other.
-- Search and filter customers.
-- View individual customer order histories.
-
-### 2. Product Management
-- Add, edit and delete products.
-- Manage product names, prices and stock quantities.
-- Search and filter products.
-- Identify low-stock and out-of-stock products.
-- Adjust stock manually with a recorded reason.
-
-### 3. Order Management
-- Create orders containing multiple products.
-- Select existing customers and products.
-- Validate available product quantities.
-- Calculate order totals automatically.
-- Search orders by customer, invoice number or order ID.
-- Edit existing orders.
-- Cancel orders while retaining their records.
-- Manage order fulfilment statuses.
-
-### 4. Stock Management
-- Automatically deduct stock when order items are created.
-- Restore stock when order items are removed or orders are cancelled.
-- Prevent orders exceeding available stock.
-- Record stock movements.
-- Display stock quantities before and after each movement.
-
-### 5. Payment Tracking
-- Record payment methods.
-- Track unpaid, partial and paid statuses.
-- View unpaid and partially paid order values.
-- Manage payment information independently from order fulfilment status.
-
-### 6. Invoice Generation
-- Generate PDF invoices for orders.
-- Display customer and order information.
-- Show product quantities, unit prices and totals.
-- Share invoices through supported applications, such as WhatsApp and email.
-
-### 7. Dashboard
-- View business performance summaries.
-- Monitor monthly revenue and total revenue.
-- View orders waiting for fulfilment.
-- Monitor unpaid and partially paid order values.
-- Identify inventory alerts and best-selling products.
-
-### 8. Reports and Analytics
-- Select reporting periods: last 7 days, last 30 days, last 12 months or all time.
-- View sales trends.
-- Analyse order and payment status breakdowns.
-- Review average order values.
-- Identify best-selling products and inventory information.
-- Exclude cancelled orders from sales figures.
-
-### 9. Responsive Interface
-OrderFlow adapts its navigation and layout to different screen sizes.
-
-| Screen size | Navigation |
-|---|---|
-| Below 650 px | Bottom navigation bar |
-| 650–999 px | Side navigation rail |
-| 1000 px and above | Full desktop sidebar |
+</div>
 
 ---
 
-## 🖥️ Application Preview
+## 🚀 Key Features
 
-The following screenshots show the actual OrderFlow application interface.
+### 🏪 Business owner
 
-### Dashboard
+| Module | Capabilities |
+|---|---|
+| **📊 Dashboard** | Today's sales, today's orders and new orders · business overview · 7-day revenue chart · **Needs attention** (new, preparing, ready, unpaid, low stock) · top products · recent orders |
+| **🧾 Orders** | Create, edit, cancel · status *Pending → Processing → Ready → Shipped → Completed* · payment *Unpaid / Partial / Paid* · pickup or delivery with fee · search and filters · **CSV export** |
+| **📄 Invoices** | Professional PDF that **always fits one page** · download, print or share |
+| **📦 Products** | Price, stock, category, description, **photo (≤ 2 MB)** · **“Warn me at” low-stock level per product** · search |
+| **🔄 Stock history** | Every stock change recorded automatically (sale, edit, cancel, manual adjustment) |
+| **👤 Customers** | Contacts by channel · profile with order activity · **live “already exists” check** · **Review & Merge** duplicates |
+| **📈 Reports** | Today / 7 days / 30 days / this month / last month / 12 months / all time / **custom dates** · sales trend · status and payment breakdowns · **payment methods, pickup vs delivery, app vs owner orders, top customers, top products** · **CSV export** |
+| **⚙️ Shop settings** | Name, logo, **shop code**, show/hide in **marketplace**, pickup address, **delivery fee**, privacy policy, delete account |
+| **✉️ Invitations** | Single-use codes for new or existing customers · filter, revoke, delete |
+| **🔔 Notifications** | Real-time: new orders, low / out of stock, possible duplicate customer |
 
-<img src="screenshots/dashboard.png" alt="OrderFlow Dashboard" width="100%">
+### 🛍️ Customer
 
-The dashboard provides an overview of business performance, including revenue, orders to fulfil and unpaid or partially paid amounts.
+| Module | Capabilities |
+|---|---|
+| **📝 Sign up** | *I'm a customer* / *I run a business* · **live check** that email and phone are not already registered |
+| **🏬 Marketplace** | Every listed shop and its products · search products or shops · categories · shop pages with pickup address and delivery fee |
+| **🛒 Cart** | Products from **many shops in one cart** · **saved in the database** (kept after sign-out, on any device) |
+| **💳 Checkout** | **One “Place order” button** → **one order per shop**, all-or-nothing · pickup/delivery chosen per shop |
+| **📦 My orders** | Shop name, live status tracker, delivery details, invoice download |
+| **🔔 Alerts** | When an order is ready, paid, cancelled and more |
+| **🙍 Profile** | Details and photo · privacy policy · sign out · **delete my account** |
 
-### Orders
+---
 
-<img src="screenshots/orders.png" alt="OrderFlow Orders Screen" width="100%">
+## 📱 Application Preview
 
-The Orders screen allows users to review and manage customer orders.
+| Dashboard | Orders | Products |
+|:-:|:-:|:-:|
+| ![Dashboard](screenshots/dashboard.png) | ![Orders](screenshots/orders.png) | ![Products](screenshots/products.png) |
+| **Order Details** | **Invoices** | **Reports & Analytics** |
+| ![Order details](screenshots/order-details.png) | ![Invoices](screenshots/invoices.png) | ![Reports](screenshots/reports.png) |
 
-### Products
-
-<img src="screenshots/products.png" alt="OrderFlow Products Screen" width="100%">
-
-The Products screen provides product information, prices and available stock quantities.
-
-### Order Details
-
-<img src="screenshots/order-details.png" alt="OrderFlow Order Details" width="100%">
-
-The Order Details screen displays order information, payment status and available order-management actions.
-
-### Invoices
-
-<img src="screenshots/invoices.png" alt="OrderFlow Invoice" width="100%">
-
-OrderFlow generates PDF invoices containing customer details, order items, quantities, prices and payment information.
-
-### Reports and Analytics
-
-<img src="screenshots/reports.png" alt="OrderFlow Reports" width="100%">
-
-The Reports screen provides sales summaries, order information, sales trends and product performance.
+> 💡 Add `marketplace.png`, `cart.png`, `shop-settings.png` and `login.png` to `screenshots/` to show the customer side too.
 
 ---
 
 ## 🏗️ System Architecture
 
-OrderFlow uses a two-tier architecture consisting of a Flutter client and a Supabase backend.
-
 ```mermaid
 flowchart TB
-    USER["Business Owner"]
-
-    subgraph CLIENT["Flutter Client"]
-        AUTH["Authentication Screen"]
-        UI["Application Screens"]
-        MODELS["Dart Models"]
-        DB["Database Service"]
-        PDF["Invoice PDF Service"]
+    subgraph Clients["📱 Clients"]
+        AND["Android app"]
+        WEB["Web app (Netlify)"]
     end
 
-    subgraph BACKEND["Supabase Backend"]
-        SA["Supabase Authentication"]
-        PG["PostgreSQL Database"]
-        RPC["Database Functions"]
-        TR["Database Triggers"]
-        RLS["Row Level Security"]
+    subgraph Flutter["Flutter application"]
+        direction TB
+        UI["Screens<br/>Owner shell + Customer tabs"]
+        SRV["Services<br/>db · invoice · images · export · account"]
+        UI --> SRV
     end
 
-    USER --> AUTH
-    AUTH --> UI
-    UI --> MODELS
-    UI --> DB
-    UI --> PDF
-    DB <--> SA
-    DB <--> PG
-    DB --> RPC
-    RPC --> PG
-    PG --> TR
-    PG --> RLS
+    subgraph Supabase["☁️ Supabase"]
+        direction TB
+        AUTH["🔐 Auth<br/>email + password"]
+        API["PostgREST API<br/>tables + RPC"]
+        PG[("🐘 PostgreSQL<br/>RLS · functions · triggers")]
+        STO["🗂️ Storage<br/>orderflow-images"]
+        RT["⚡ Realtime<br/>notifications"]
+        API --> PG
+        PG --> RT
+    end
+
+    AND --> Flutter
+    WEB --> Flutter
+    SRV -->|sign in / sign up| AUTH
+    SRV -->|queries + RPC| API
+    SRV -->|upload / view images| STO
+    RT -->|live badges| UI
 ```
 
-### Architecture Components
-
-| Component | Responsibility |
+| Layer | Responsibility |
 |---|---|
-| Flutter Screens | Display information and collect user input |
-| Dart Models | Represent customers, products, orders and order items |
-| Database Service | Centralises communication with Supabase |
-| Invoice Service | Generates PDF invoices and opens the sharing interface |
-| Supabase Auth | Handles user registration, login and sessions |
-| PostgreSQL | Stores business records and enforces database rules |
-| Database Functions | Handle order creation, editing, cancellation and stock adjustment |
-| Database Triggers | Automatically update inventory when order items are inserted or deleted |
-| RLS | Restricts database access according to user ownership |
-
-### Application Data Flow
-
-1. A user signs in through Supabase Authentication.
-2. Flutter displays the application interface.
-3. Screens communicate with the database service.
-4. The database service sends queries or RPC requests to Supabase.
-5. PostgreSQL validates and processes the operation.
-6. Database functions and triggers handle important business operations.
-7. Updated information is returned to the application.
+| **Screens** | Material 3 UI, responsive layouts (sidebar on desktop, bottom tabs on phones) |
+| **`services/db.dart`** | Single data-access layer with friendly error messages |
+| **Supabase Auth** | Accounts and sessions; account type stored by a sign-up trigger |
+| **PostgreSQL** | RLS on every table; secure `SECURITY DEFINER` RPC functions; triggers for stock, notifications, alerts and duplicate checks |
+| **Storage** | Logos, product photos, avatars in each user's own folder (2 MB, JPG/PNG/WebP) |
+| **Realtime** | Live notification badges |
 
 ---
 
-## 🗄️ Database Design and ERD
+## 🧭 User Journeys
 
-OrderFlow uses a relational PostgreSQL database hosted on Supabase.
+### Sign-up and routing
 
-The actual database contains five main business tables:
+```mermaid
+flowchart TD
+    A([Open OrderFlow]) --> B{Signed in?}
+    B -- No --> C[Sign in / Create account]
+    C --> D{Account type}
+    D -- "I run a business" --> E[Enter business name]
+    D -- "I'm a customer" --> F[Enter name, phone, address]
+    E --> G{Email already used?}
+    F --> H{Email or phone already used?}
+    G -- Yes --> C
+    H -- Yes --> C
+    G -- No --> I[(Trigger: role = owner<br/>create business + shop code)]
+    H -- No --> J[(Trigger: role = customer)]
+    B -- Yes --> K{Role}
+    I --> K
+    J --> K
+    K -- owner --> L[🏪 Owner dashboard]
+    K -- customer --> M[🛍️ Customer marketplace]
+```
 
-1. `customers`
-2. `products`
-3. `orders`
-4. `order_items`
-5. `stock_movements`
+### Customer shopping journey
 
-The tables are connected to Supabase Authentication through user identifiers and foreign-key relationships.
+```mermaid
+flowchart LR
+    A[🏬 Browse marketplace] --> B[🔍 Search / filter / open shop]
+    B --> C[➕ Add products<br/>from any shop]
+    C --> D[(🛒 Cart saved<br/>in database)]
+    D --> E[Open cart<br/>grouped by shop]
+    E --> F[Choose pickup or delivery<br/>per shop]
+    F --> G[Payment method + address]
+    G --> H{Place order}
+    H -- "any shop fails" --> I[❌ Nothing placed,<br/>cart kept]
+    H -- "all OK" --> J[✅ One order per shop<br/>one invoice each]
+    J --> K[📦 Track in My Orders]
+    K --> L[🔔 Alerts on every change]
+```
 
-### Entity Relationship Diagram
+### Multi-shop checkout (server side)
 
-The following Mermaid ERD represents the relationships shown in the Supabase Schema Visualizer.
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    participant App as Flutter app
+    participant RPC as customer_checkout_all()
+    participant DB as PostgreSQL
+    participant O as Shop owners
+
+    C->>App: Place order (2 shops)
+    App->>RPC: items grouped by shop + fulfilment
+    Note over RPC,DB: One transaction (all-or-nothing)
+    loop For each shop
+        RPC->>DB: Check shop is open + listed or joined
+        RPC->>DB: Read real prices, stock and delivery fee
+        alt First order from this shop
+            RPC->>DB: Create customer record for the shop
+        end
+        RPC->>DB: Insert order + items
+        DB->>DB: trg_adjust_stock deducts stock
+        DB-->>O: trg_notify_order_insert → "New order"
+    end
+    RPC-->>App: Invoice IDs (one per shop)
+    App-->>C: "2 orders placed successfully!"
+```
+
+### Owner daily workflow
+
+```mermaid
+flowchart LR
+    A[📊 Dashboard<br/>Needs attention] --> B[🧾 Accept new order]
+    B --> C[Processing]
+    C --> D[Ready]
+    D --> E{Pickup or delivery}
+    E -- Pickup --> F[Completed]
+    E -- Delivery --> G[Shipped] --> F
+    F --> H[💰 Mark as paid]
+    H --> I[📄 Share invoice]
+    I --> J[📈 Reports and CSV]
+```
+
+---
+
+## 🔁 Order Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: Order placed
+    Pending --> Processing: Owner accepts
+    Processing --> Ready: Packed
+    Ready --> Shipped: Delivery
+    Ready --> Completed: Picked up
+    Shipped --> Completed: Delivered
+    Pending --> Cancelled: Cancel
+    Processing --> Cancelled: Cancel
+    Ready --> Cancelled: Cancel
+    Cancelled --> [*]: Stock returned
+    Completed --> [*]
+
+    state Payment {
+        [*] --> Unpaid
+        Unpaid --> Partial
+        Unpaid --> Paid
+        Partial --> Paid
+    }
+```
+
+Every status or payment change sends the customer a notification automatically (`trg_notify_order_update`).
+
+---
+
+## 📦 Stock Management & Low-Stock Alerts
+
+```mermaid
+flowchart TD
+    A[Order item inserted / edited / deleted<br/>or order cancelled] --> B[["trg_adjust_stock"]]
+    M[Manual adjustment<br/>adjust_product_stock] --> C
+    B --> C[Update products.stock]
+    C --> D[(stock_movements<br/>history row)]
+    C --> E[["trg_check_low_stock"]]
+    E --> F{stock ≤ warn level?}
+    F -- No --> G[Reset alert flag]
+    F -- Yes --> H{Already alerted?}
+    H -- Yes --> I[Do nothing<br/>no spam]
+    H -- No --> J{stock = 0?}
+    J -- Yes --> K[🔔 Out of stock: product]
+    J -- No --> L[🔔 Low stock: only N left]
+```
+
+| Movement type | When |
+|---|---|
+| **Sale** | Item added to an order |
+| **Edit** | Item quantity changed (difference only) |
+| **Return** | Item removed or order cancelled |
+| **Adjustment** | Owner restock / correction with a reason |
+
+---
+
+## 🔔 Real-Time Notifications
+
+```mermaid
+flowchart LR
+    subgraph Events
+        E1[New order]
+        E2[Status / payment changed]
+        E3[Low or out of stock]
+        E4[Possible duplicate customer]
+    end
+    E1 -->|to owner| N[(notifications table)]
+    E2 -->|to customer| N
+    E3 -->|to owner| N
+    E4 -->|to owner| N
+    N -->|Supabase Realtime| B[🔴 Unread badge<br/>sidebar / Alerts tab]
+    B --> R[Tap → mark as read]
+```
+
+---
+
+## 🧬 Duplicate Customer Prevention
+
+```mermaid
+flowchart TD
+    A{Who adds the customer?}
+    A -- "Owner types name / phone" --> B[Live check in the form]
+    B --> C{Same name or phone<br/>already in list?}
+    C -- Yes --> D[⚠️ Already exists<br/>Open existing or change it]
+    C -- No --> E[Save]
+    E --> F[["trg_customer_not_duplicate<br/>(database double-check)"]]
+    A -- "Customer orders from a new shop" --> G[Create customer record<br/>for that shop]
+    G --> H{Looks like an existing<br/>customer?}
+    H -- Yes --> I[🔔 Notify owner<br/>+ Review banner]
+    I --> J[Owner chooses which to keep<br/>→ merge_customers]
+    J --> K[Orders + app link moved,<br/>duplicate removed]
+    H -- No --> L[Done]
+```
+
+> 🔒 Customers are **never linked automatically by phone number**. Phone numbers are not verified by SMS, so automatic linking would let anyone see another person's orders. The owner, who knows the customer, decides.
+
+---
+
+## 🛡️ Security and Data Protection
+
+```mermaid
+flowchart LR
+    U[Request from app] --> A{Authenticated?}
+    A -- No --> X1[❌ Rejected]
+    A -- Yes --> R{RLS policy<br/>allows this row?}
+    R -- No --> X2[❌ No rows / denied]
+    R -- Yes --> T{Sensitive action?}
+    T -- "No (read own data)" --> OK[✅ Data returned]
+    T -- "Yes (checkout, join, merge...)" --> F[RPC function re-checks<br/>role · owner · stock · price · fee]
+    F -- invalid --> X3[❌ Friendly error]
+    F -- valid --> OK2[✅ Saved]
+```
+
+| Layer | Protection |
+|---|---|
+| **Authentication** | Supabase Auth; live duplicate email/phone check at sign-up |
+| **Row Level Security** | On every table; owners only see their own shop; customers only their own account, orders and the products of shops they may see |
+| **Server-side validation** | Prices, stock, customer IDs and roles from the app are **never trusted**; RPC functions re-check everything |
+| **Invitations** | Single-use, expiring, revocable; other customers' tokens are never exposed |
+| **Storage** | Upload only into your own folder; 2 MB and image types enforced by the bucket |
+| **Privacy** | Malaysia PDPA 2010 privacy policy (in-app + `web/privacy.html`); in-app account deletion |
+| **Health check** | `supabase/check_database.sql` shows **OK / MISSING** for every table, policy, function and trigger |
+
+---
+
+## 🗄️ Database Design
 
 ```mermaid
 erDiagram
-    AUTH_USERS ||--o{ CUSTOMERS : owns
-    AUTH_USERS ||--o{ PRODUCTS : owns
-    AUTH_USERS ||--o{ ORDERS : owns
-    AUTH_USERS ||--o{ STOCK_MOVEMENTS : creates
-
+    AUTH_USERS ||--|| USER_ROLES : "has role"
+    AUTH_USERS ||--o| BUSINESSES : owns
+    AUTH_USERS ||--o| CUSTOMER_ACCOUNTS : "customer details"
+    AUTH_USERS ||--o{ CUSTOMER_CART_ITEMS : "saved cart"
+    AUTH_USERS ||--o{ NOTIFICATIONS : receives
+    BUSINESSES ||--o{ PRODUCTS : sells
+    BUSINESSES ||--o{ CUSTOMERS : "customer list"
+    BUSINESSES ||--o{ ORDERS : receives
+    BUSINESSES ||--o{ CUSTOMER_PORTAL_INVITATIONS : sends
     CUSTOMERS ||--o{ ORDERS : places
     ORDERS ||--|{ ORDER_ITEMS : contains
-    PRODUCTS o|--o{ ORDER_ITEMS : references
+    PRODUCTS ||--o{ ORDER_ITEMS : "sold as"
+    PRODUCTS ||--o{ STOCK_MOVEMENTS : "history"
+    PRODUCTS ||--o{ CUSTOMER_CART_ITEMS : "in cart"
 
-    PRODUCTS ||--o{ STOCK_MOVEMENTS : tracks
-    ORDERS o|--o{ STOCK_MOVEMENTS : references
-
-    AUTH_USERS {
-        uuid id PK
-    }
-
-    CUSTOMERS {
-        uuid id PK
-        uuid user_id FK
+    BUSINESSES {
+        uuid owner_user_id PK
         text name
-        text phone
-        text address
-        text channel
-        timestamptz created_at
+        text join_code
+        bool marketplace_listed
+        bool pickup_enabled
+        bool delivery_enabled
+        numeric delivery_fee
+        text logo_path
     }
-
     PRODUCTS {
         uuid id PK
         uuid user_id FK
         text name
         numeric price
-        int4 stock
-        timestamptz created_at
+        int stock
+        int low_stock_level
+        text category
+        text image_path
     }
-
+    CUSTOMERS {
+        uuid id PK
+        uuid user_id FK
+        text name
+        text phone
+        text channel
+        uuid portal_user_id FK
+    }
     ORDERS {
         uuid id PK
         uuid user_id FK
         uuid customer_id FK
         text status
         text payment_status
-        text payment_method
+        text fulfillment
+        numeric delivery_fee
         numeric total
-        text notes
-        timestamptz created_at
     }
-
     ORDER_ITEMS {
         uuid id PK
         uuid order_id FK
         uuid product_id FK
         text product_name
         numeric unit_price
-        int4 quantity
-    }
-
-    STOCK_MOVEMENTS {
-        uuid id PK
-        uuid user_id FK
-        uuid product_id FK
-        text product_name
-        text movement_type
-        int4 quantity
-        int4 stock_before
-        int4 stock_after
-        text reason
-        uuid reference_order_id FK
-        uuid created_by FK
-        timestamptz created_at
+        int quantity
     }
 ```
-
-### Database Table Responsibilities
 
 | Table | Purpose |
 |---|---|
-| `customers` | Stores customer details and ordering channels |
-| `products` | Stores product names, prices and available stock |
-| `orders` | Stores customer orders, payment details and order status |
-| `order_items` | Stores the individual products and quantities in each order |
-| `stock_movements` | Maintains a history of stock additions, deductions and restorations |
+| `user_roles` | Owner or customer account type |
+| `businesses` | Shop profile, join code, marketplace listing, pickup/delivery settings and fee |
+| `customer_accounts` | A customer's own details (one phone number per account) |
+| `customers` | Each shop's customer list; `portal_user_id` links to an app account (one record per shop) |
+| `products` | Products with price, stock, category, photo and low-stock level |
+| `orders` / `order_items` | Orders with status, payment, fulfilment, fee and total; item lines keep the price at time of sale |
+| `stock_movements` | Complete stock history |
+| `customer_portal_invitations` | Single-use invitation codes |
+| `customer_cart_items` | Saved cart (product + quantity only) |
+| `notifications` | In-app alerts |
 
-### Important Database Relationships
+<details>
+<summary><b>🔧 Key database functions (RPC)</b></summary>
 
-| Relationship | Type | Behaviour |
-|---|---|---|
-| `auth.users` → `customers` | One-to-many | Business records belong to a user |
-| `auth.users` → `products` | One-to-many | Business records belong to a user |
-| `auth.users` → `orders` | One-to-many | Business records belong to a user |
-| `customers` → `orders` | One-to-many | A customer can have multiple orders |
-| `orders` → `order_items` | One-to-many | An order contains multiple items |
-| `products` → `order_items` | One-to-many | A product can appear in multiple order items |
-| `products` → `stock_movements` | One-to-many | A product can have multiple stock records |
-| `orders` → `stock_movements` | One-to-many | Stock movements can reference an order |
+| Function | Purpose |
+|---|---|
+| `create_order` / `edit_order` / `cancel_order` | Owner order management with stock handling |
+| `customer_checkout_all` | One checkout → one order per shop (all-or-nothing) |
+| `marketplace_shops` | Shops a customer can order from |
+| `join_business` / `accept_customer_portal_invitation` | Join hidden shops with a code |
+| `merge_customers` | Merge duplicate customer records |
+| `signup_check` | Live email / phone availability |
+| `sales_report` | All report figures for a period, computed in the database |
+| `update_my_business_*` | Shop name, logo, delivery, marketplace settings |
+| `delete_my_account` | Account deletion (owner or customer) |
 
-**Database integrity rules:**
-
-- Deleting an order removes its associated order items through the configured cascade relationship.
-- Deleting a customer with existing orders is restricted.
-- Deleting a product preserves historical order information by allowing the order item's product reference to become null.
-- Order items retain the product name and unit price recorded at the time of sale.
+</details>
 
 ---
 
-## 🔄 Application Workflows
+## 🧰 Technology Stack
 
-### 1. User Journey
-
-```mermaid
-flowchart TD
-    A([Open OrderFlow]) --> B["Sign Up or Login"]
-    B --> C["Dashboard"]
-    C --> D["Manage Customers"]
-    C --> E["Manage Products"]
-    D --> F["Create New Order"]
-    E --> F
-    F --> G["Select Customer"]
-    G --> H["Add Products and Quantities"]
-    H --> I["Validate Stock"]
-    I --> J{"Stock Available?"}
-    J -->|No| K["Display Validation Error"]
-    K --> H
-    J -->|Yes| L["Save Order"]
-    L --> M["Track Payment and Order Status"]
-    M --> N["Generate Invoice"]
-    N --> O["Review Dashboard and Reports"]
-```
-
-### 2. Order Creation Workflow
-
-The `create_order` database function handles order creation.
-
-```mermaid
-flowchart TD
-    A([Create Order]) --> B["Check Authenticated User"]
-    B --> C{"User Logged In?"}
-    C -->|No| X["Reject Request"]
-    C -->|Yes| D["Validate Order Items JSON"]
-    D --> E["Verify Customer Ownership"]
-    E --> F["Create Order Record"]
-    F --> G["Process Each Order Item"]
-    G --> H["Validate Product ID and Quantity"]
-    H --> I["Lock Product Row FOR UPDATE"]
-    I --> J{"Product Exists and Stock Available?"}
-    J -->|No| X
-    J -->|Yes| K["Insert Order Item"]
-    K --> L["Calculate Item Subtotal"]
-    L --> M{"More Items?"}
-    M -->|Yes| G
-    M -->|No| N["Calculate Final Order Total"]
-    N --> O["Update Order Total"]
-    O --> P([Return Order UUID])
-```
-
-### 3. Order Editing Workflow
-
-When an order is edited, the database restores the previous quantities before processing the replacement items.
-
-```mermaid
-flowchart TD
-    A([Edit Existing Order]) --> B["Validate User and Order Ownership"]
-    B --> C["Lock Existing Order"]
-    C --> D["Validate Customer"]
-    D --> E["Delete Previous Order Items"]
-    E --> F["AFTER DELETE Trigger Restores Old Stock"]
-    F --> G["Update Order Information"]
-    G --> H["Insert Replacement Order Items"]
-    H --> I["AFTER INSERT Trigger Deducts New Stock"]
-    I --> J["Calculate New Order Total"]
-    J --> K["Update Order Total"]
-    K --> L([Return Order UUID])
-```
-
-### 4. Order Cancellation Workflow
-
-```mermaid
-flowchart TD
-    A([Cancel Order]) --> B["Authenticate User"]
-    B --> C["Find and Lock Order"]
-    C --> D{"Order Belongs to User?"}
-    D -->|No| X["Reject Request"]
-    D -->|Yes| E{"Already Cancelled?"}
-    E -->|Yes| X
-    E -->|No| F["Read Existing Order Items"]
-    F --> G["Find Associated Products"]
-    G --> H["Restore Product Stock"]
-    H --> I["Insert Stock Restoration Records"]
-    I --> J["Update Order Status"]
-    J --> K["Set Status to Cancelled"]
-    K --> L([Keep Order Record])
-```
-
-Cancelled orders retain their records and are excluded from sales figures while remaining visible in order status breakdowns.
+| Layer | Technology |
+|---|---|
+| **Frontend** | Flutter 3 · Dart 3 · Material 3 |
+| **Backend** | Supabase: PostgreSQL · Auth · Storage · Realtime |
+| **PDF** | `pdf` · `printing` |
+| **Images** | `image_picker` |
+| **Data** | `supabase_flutter` · `intl` |
+| **CI** | GitHub Actions: `supabase-health-check.yml` |
+| **Tools** | VS Code · Android Studio · Chrome DevTools · Supabase SQL Editor |
 
 ---
 
-## 📦 Stock Management
-
-One of OrderFlow's important features is its database-level inventory management.
-
-Instead of depending only on Flutter screens to update quantities, PostgreSQL triggers automatically handle stock changes when order items are inserted or deleted.
-
-### Stock Trigger Architecture
-
-```mermaid
-flowchart TD
-    A["Order Item Database Operation"] --> B{"Database Event"}
-
-    B -->|AFTER INSERT| C["trg_adjust_stock"]
-    B -->|AFTER DELETE| C
-
-    C --> D["adjust_stock()"]
-
-    D --> E{"Event Type"}
-
-    E -->|INSERT| F["Validate Product and Quantity"]
-    F --> G["Lock Product Row"]
-    G --> H{"Enough Stock?"}
-    H -->|No| X["Raise Error"]
-    H -->|Yes| I["Deduct Product Stock"]
-    I --> J["Record order_deduction"]
-
-    E -->|DELETE| K["Find Associated Product"]
-    K --> L["Validate User Permission"]
-    L --> M["Restore Product Stock"]
-    M --> N["Record order_restoration"]
-
-    J --> O["stock_movements"]
-    N --> O
-```
-
-### Verified Trigger Configuration
-
-| Property | Actual configuration |
-|---|---|
-| Trigger | `trg_adjust_stock` |
-| Table | `order_items` |
-| Function | `adjust_stock` |
-| Event | AFTER INSERT |
-| Event | AFTER DELETE |
-| Orientation | ROW |
-| Status | Enabled |
-
-### Stock Movement Records
-
-The `stock_movements` table records:
-
-- Product information
-- Movement type
-- Quantity changed
-- Previous stock quantity
-- Updated stock quantity
-- Reason for the movement
-- Associated order, where applicable
-- User who created the record
-- Timestamp
-
-### Stock Movement Types
-
-| Movement | Description |
-|---|---|
-| `order_deduction` | Stock deducted when an order item is inserted |
-| `order_restoration` | Stock restored when an order is cancelled or an order item is deleted |
-| Manual addition | Stock added through manual adjustment |
-| Manual removal | Stock removed through manual adjustment |
-
-The Stock History screen allows users to review recorded movements and understand changes to inventory.
-
----
-
-## 🔐 Security and Data Protection
-
-OrderFlow uses Supabase Authentication and PostgreSQL Row Level Security (RLS).
-
-### Authentication
-
-- Users register and log in using email and password.
-- Supabase manages authentication sessions.
-- The application displays the login screen when there is no active session.
-- Database operations use the authenticated user's identity.
-
-### Row Level Security
-
-RLS is enabled on all five main business tables.
-
-The visible policy names are:
-
-| Table | Policy |
-|---|---|
-| `customers` | `own customers` |
-| `products` | `own products` |
-| `orders` | `own orders` |
-| `order_items` | `own order items` |
-| `stock_movements` | `own stock movements` |
-
-The inspected `own customers` policy uses the following ownership conditions:
-
-```sql
-USING (
-    user_id = auth.uid()
-)
-WITH CHECK (
-    user_id = auth.uid()
-);
-```
-
-This ensures that the policy restricts accessible customer records to the authenticated user and checks ownership when records are inserted or updated.
-
-The other table policies are configured separately. Order-item access is controlled through the related order. The stock-movement policy shown in Supabase allows SELECT, and its Data API permissions are separately restricted.
-
-### Database-Level Validation
-
-The order functions also validate:
-
-- User authentication.
-- Customer ownership.
-- Order ownership.
-- Product ownership.
-- Positive item quantities.
-- Available stock.
-- Existing order status before cancellation.
-
----
-
-## 🛠️ Technology Stack
-
-| Technology | Usage |
-|---|---|
-| Flutter | Cross-platform application framework |
-| Dart | Application programming language |
-| Supabase | Backend services |
-| Supabase Auth | User authentication |
-| PostgreSQL | Relational database |
-| PL/pgSQL | Database functions and triggers |
-| Visual Studio Code | Main development editor |
-| Android Studio | Android emulator |
-| Flutter Web | Browser-based application |
-| `pdf` package | PDF invoice generation |
-| `printing` package | Invoice preview and sharing |
-
-### Development Environment
-
-| Item | Version or environment |
-|---|---|
-| Flutter | 3.47.7 Stable |
-| Dart | 3.13.5 |
-| Dart SDK constraint | 3.3 or newer, below 4.0 |
-| Android emulator | Pixel Emulator |
-| Android version | Android 15 (API 35) |
-| Web browser | Google Chrome |
-| Backend | Supabase |
-
----
-
-## 📁 Project Structure
-
-The main application source code is organised into screens, services, models and configuration files.
+## 🗂️ Project Structure
 
 ```text
-orderflow/
-│
-├── android/
-│
-├── ios/
-│
-├── web/
-│
+OrderFlow/
 ├── lib/
-│   │
-│   ├── screens/
-│   │   ├── auth_screen.dart
-│   │   ├── customers_screen.dart
-│   │   ├── dashboard_screen.dart
-│   │   ├── home_shell.dart
-│   │   ├── invoices_screen.dart
-│   │   ├── order_detail_screen.dart
-│   │   ├── order_form_screen.dart
-│   │   ├── orders_screen.dart
-│   │   ├── products_screen.dart
-│   │   ├── reports_screen.dart
-│   │   └── stock_history_screen.dart
-│   │
+│   ├── main.dart                     # App start, theme, sign-in routing
+│   ├── config.dart                   # Supabase URL + publishable key
+│   ├── models.dart                   # Customer, Product, Order, OrderItem
+│   ├── utils.dart                    # Money format, statuses, toast
 │   ├── services/
-│   │   ├── db.dart
-│   │   └── invoice.dart
-│   │
-│   ├── config.dart
-│   ├── main.dart
-│   ├── models.dart
-│   └── utils.dart
-│
-├── screenshots/
-│   ├── dashboard.png
-│   ├── orders.png
-│   ├── products.png
-│   ├── order-details.png
-│   ├── invoices.png
-│   └── reports.png
-│
+│   │   ├── db.dart                   # All database calls + friendly errors
+│   │   ├── invoice.dart              # One-page PDF invoices
+│   │   ├── images.dart               # Upload / show / delete pictures
+│   │   ├── export.dart               # CSV export (Excel / Sheets)
+│   │   └── account.dart              # Delete-my-account flow
+│   ├── widgets/
+│   │   └── customer_portal_invitation_button.dart
+│   └── screens/
+│       ├── auth_screen.dart          # Sign in / create account
+│       ├── home_shell.dart           # Owner navigation
+│       ├── dashboard_screen.dart     # Owner dashboard
+│       ├── orders_screen.dart        # Orders list + CSV
+│       ├── order_form_screen.dart    # Create / edit order
+│       ├── order_detail_screen.dart  # Status, payment, invoice
+│       ├── invoices_screen.dart
+│       ├── products_screen.dart      # Products, photos, warn level
+│       ├── stock_history_screen.dart
+│       ├── customers_screen.dart     # Customers + merge duplicates
+│       ├── reports_screen.dart       # Reports + CSV
+│       ├── shop_settings_screen.dart # Shop, marketplace, delivery
+│       ├── invitations_screen.dart
+│       ├── notifications_screen.dart
+│       ├── customer_portal_screen.dart   # Marketplace + tabs
+│       ├── customer_product_screen.dart
+│       ├── customer_cart_screen.dart     # Multi-shop cart + checkout
+│       ├── customer_orders_screen.dart   # My orders + tracker
+│       ├── customer_profile_screen.dart
+│       └── privacy_policy_screen.dart
 ├── supabase/
-│
-├── test/
-│   └── widget_test.dart
-│
-├── .gitignore
-├── analysis_options.yaml
-├── pubspec.yaml
-├── pubspec.lock
-└── README.md
+│   ├── schema.sql                    # Base tables
+│   ├── check_database.sql            # Health check
+│   └── migrations/                   # 001 → 016
+├── web/privacy.html                  # Public privacy policy
+├── android/key.properties.example    # Release signing template
+└── LAUNCH_CHECKLIST.md               # Play Store guide
 ```
 
-### Main Code Responsibilities
+---
 
-| File or folder | Responsibility |
+## ⚙️ Installation and Configuration
+
+```mermaid
+flowchart LR
+    A[1. Clone repo] --> B[2. flutter pub get]
+    B --> C[3. Run schema.sql<br/>+ migrations 001→016]
+    C --> D[4. Run check_database.sql<br/>all OK]
+    D --> E[5. Set lib/config.dart]
+    E --> F[6. Set Auth Site URL]
+    F --> G[7. flutter run]
+```
+
+**Prerequisites**: [Flutter SDK](https://docs.flutter.dev/get-started/install) (includes [Dart](https://dart.dev/get-dart)) · [VS Code](https://code.visualstudio.com/) or [Android Studio](https://developer.android.com/studio) · [Google Chrome](https://www.google.com/chrome/) · a free [Supabase](https://supabase.com) project
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/dawoodnadeem9914/OrderFlow.git
+   cd OrderFlow
+   ```
+2. **Install packages**
+   ```bash
+   flutter pub get
+   ```
+3. **Create the database**: Supabase → **SQL Editor** → run `supabase/schema.sql`, then every file in `supabase/migrations/` **in number order (001 → 016)**.
+4. **Verify**: run `supabase/check_database.sql`. Every row should say **OK**.
+5. **Connect the app**: set the project URL and publishable (anon) key in `lib/config.dart` (Supabase → Project Settings → API).
+   > ⚠️ Never put the `service_role` key in the app.
+6. **Auth settings**: Supabase → Authentication → URL Configuration → **Site URL** = where the web app is hosted.
+7. **Run**
+   ```bash
+   flutter devices
+   flutter run -d chrome    # Web
+   flutter run              # Android phone / emulator
+   ```
+8. **Try it**: create a **business** account (add products, set delivery in Shop settings) and a **customer** account, then order from the marketplace.
+
+---
+
+## 🧱 Database Migrations
+
+```mermaid
+timeline
+    title Database evolution
+    Foundation : 001 Customer portal : 002 Account roles : 003 Checkout : 004 Invitations
+    Hardening : 005 Security fixes : 006 Order history : 007 Multi-business and sign-up
+    Shop and catalogue : 008 Images and catalogue : 009 Delete invitations : 010 Delivery and notifications
+    Marketplace : 011 Marketplace : 012 Saved cart : 013 Checkout all shops
+    Data quality and reports : 014 Merge customers : 015 No duplicates : 016 Reports, alerts, account deletion
+```
+
+| # | File | Adds |
+|:-:|---|---|
+| 001 | `customer_portal_foundation` | Customer portal base |
+| 002 | `account_roles` | Owner / customer roles |
+| 003 | `customer_checkout` | Server-side checkout |
+| 004 | `customer_portal_invitations` | Invitation codes |
+| 005 | `portal_security_fixes` | Owner-only writes, stock trigger fix |
+| 006 | `customer_order_history` | Customer order history |
+| 007 | `multi_business_and_signup` | Many businesses, shop codes, sign-up |
+| 008 | `shop_images_and_catalog` | Photos, categories, storage bucket |
+| 009 | `delete_invitations` | Delete invitations |
+| 010 | `orders_delivery_notifications` | Ready status, delivery fee, notifications |
+| 011 | `marketplace` | Marketplace; customers in many shops |
+| 012 | `saved_cart` | Cart saved in the database |
+| 013 | `checkout_all_shops` | One checkout, one order per shop |
+| 014 | `merge_customers` | Merge duplicates |
+| 015 | `no_duplicate_customers` | Live duplicate checks + rules |
+| 016 | `reports_alerts_account_deletion` | Reports, low-stock alerts, delete account |
+
+---
+
+## 📦 Build & Release
+
+```mermaid
+flowchart LR
+    S[Source code] --> A[flutter build apk --release]
+    S --> B[flutter build appbundle --release]
+    S --> W[flutter build web --release]
+    A --> A1[📱 APK<br/>direct install]
+    B --> B1[🏪 Google Play<br/>.aab upload]
+    W --> W1[🌐 Netlify<br/>+ privacy.html]
+```
+
+| Output | Path |
 |---|---|
-| `lib/screens/` | Application screens and user interface |
-| `lib/services/db.dart` | Supabase database operations and RPC calls |
-| `lib/services/invoice.dart` | PDF invoice generation and sharing |
-| `lib/models.dart` | Customer, Product, Order and OrderItem models |
-| `lib/config.dart` | Application and Supabase configuration |
-| `lib/utils.dart` | Shared helper functions |
-| `lib/main.dart` | Application entry point |
-| `screenshots/` | Application screenshots used in this README |
-| `supabase/` | Supabase-related project files and database setup |
-| `test/` | Flutter test files |
+| APK | `build/app/outputs/flutter-apk/` |
+| App bundle (Play Store) | `build/app/outputs/bundle/release/` |
+| Website | `build/web/` |
 
----
-
-## 🚀 Installation and Configuration
-
-Follow these steps to run OrderFlow locally.
-
-### Prerequisites
-
-Install the following tools:
-
-- [Flutter SDK](https://docs.flutter.dev/get-started/install)
-- [Dart SDK](https://dart.dev/get-dart)
-- [Visual Studio Code](https://code.visualstudio.com/)
-- [Android Studio](https://developer.android.com/studio)
-- [Google Chrome](https://www.google.com/chrome/)
-
-A Supabase project is also required.
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/dawoodnadeem9914/OrderFlow.git
-```
-
-### 2. Open the Project
-
-```bash
-cd OrderFlow
-```
-
-Open the project folder in Visual Studio Code.
-
-### 3. Install Dependencies
-
-```bash
-flutter pub get
-```
-
-### 4. Configure Supabase
-
-Open:
-
-```text
-lib/config.dart
-```
-
-Configure the Supabase project URL and public anon/publishable client key using the configuration values already defined in the project.
-
-**Security note:** Never put a Supabase service-role key inside the Flutter application or commit it to GitHub. Keep RLS enabled and use the appropriate public client key.
-
-### 5. Configure the Database
-
-Create or select a Supabase project.
-
-Apply the project's database schema, required functions, triggers and policies using the SQL files provided in the `supabase/` directory and the verified database configuration.
-
-The application requires these five main tables:
-
-```text
-customers
-products
-orders
-order_items
-stock_movements
-```
-
-It also uses database functions for order and stock operations.
-
-### 6. Run on Android
-
-Start an Android emulator or connect an Android device.
-
-Check available devices:
-
-```bash
-flutter devices
-```
-
-Run the application:
-
-```bash
-flutter run
-```
-
-### 7. Run on Web
-
-To run the Flutter Web version in Chrome:
-
-```bash
-flutter run -d chrome
-```
-
-### 8. Build an Android APK
-
-```bash
-flutter build apk --release
-```
-
-The generated APK can be found under:
-
-```text
-build/app/outputs/flutter-apk/
-```
-
----
-
-## ⚙️ Database Functions
-
-OrderFlow uses PostgreSQL functions to handle important business operations.
-
-| Function | Purpose | Return type |
-|---|---|---|
-| `create_order` | Creates an order and its items, validates stock and calculates the total | UUID |
-| `edit_order` | Replaces order items, reconciles stock and recalculates the total | UUID |
-| `cancel_order` | Restores stock and changes the order status to cancelled | VOID |
-| `adjust_product_stock` | Handles manual product stock adjustment | INTEGER |
-| `adjust_stock` | Trigger function for automatic stock deduction and restoration | TRIGGER |
-| `rls_auto_enable` | Database event-trigger function | EVENT_TRIGGER |
-
-### Order Creation
-
-`create_order`:
-
-- Checks user authentication.
-- Validates the order item JSON array.
-- Checks customer ownership.
-- Creates the order record.
-- Validates product ownership and quantities.
-- Locks product rows using `FOR UPDATE`.
-- Checks stock availability.
-- Inserts order items.
-- Calculates and updates the final order total.
-- Returns the order UUID.
-
-### Order Editing
-
-`edit_order`:
-
-- Checks order ownership.
-- Locks the existing order.
-- Deletes previous order items.
-- Restores their stock through the DELETE trigger.
-- Inserts replacement items.
-- Deducts replacement quantities through the INSERT trigger.
-- Recalculates the order total.
-
-### Order Cancellation
-
-`cancel_order`:
-
-- Checks order ownership.
-- Prevents repeated cancellation.
-- Restores stock for associated order items.
-- Records stock restoration movements.
-- Updates the order status to `cancelled`.
-- Keeps the order record.
+✅ **Launch-ready**: app name *OrderFlow* · adaptive icon · app ID `com.orderflow.app` · internet permission · release signing (`android/key.properties`, template included, never committed) · privacy policy · account deletion. Step-by-step guide: **[`LAUNCH_CHECKLIST.md`](LAUNCH_CHECKLIST.md)**.
 
 ---
 
 ## 🧪 Testing and Evaluation
 
-OrderFlow was tested through functional testing, integration testing, usability testing and compatibility testing.
+### Version 1: functional testing (owner app)
 
-### Functional Test Results
+| Module | Cases | Passed |
+|---|:-:|:-:|
+| Authentication | 4 | ✅ 4 |
+| Customers | 4 | ✅ 4 |
+| Products | 4 | ✅ 4 |
+| Stock Management | 4 | ✅ 4 |
+| Orders | 12 | ✅ 12 |
+| Payment Tracking | 2 | ✅ 2 |
+| Invoices | 3 | ✅ 3 |
+| Order History | 2 | ✅ 2 |
+| Dashboard | 2 | ✅ 2 |
+| Reports | 3 | ✅ 3 |
+| **Total** | **40** | **✅ 40 · ❌ 0** |
 
-The project report records the following results:
+### Version 2: customer portal & marketplace
 
-| Module | Test Cases | Passed | Failed |
-|---|---:|---:|---:|
-| Authentication | 4 | 4 | 0 |
-| Customers | 4 | 4 | 0 |
-| Products | 4 | 4 | 0 |
-| Stock Management | 4 | 4 | 0 |
-| Orders | 12 | 12 | 0 |
-| Payment Tracking | 2 | 2 | 0 |
-| Invoices | 3 | 3 | 0 |
-| Order History | 2 | 2 | 0 |
-| Dashboard | 2 | 2 | 0 |
-| Reports | 3 | 3 | 0 |
-| **Total** | **40** | **40** | **0** |
+Each database migration was tested with SQL scripts as **owner, customer and anonymous** users on a test database, then every feature was tested in the running app.
 
-### Integration Testing
-
-The following scenarios were tested:
-
-- Complete order creation and invoice workflow.
-- Creating, editing and cancelling orders.
-- Stock restoration and stock movement history.
-- Order information consistency across screens.
-- Cancelled order handling in reports and invoices.
-- Using the same account on Android and Web.
-- Rejecting orders with insufficient stock.
-
-### Usability Testing
-
-Three participants who were not involved in development tested the main application features.
-
-The tested activities included:
-
-- Adding customers and products.
-- Creating orders with multiple products.
-- Updating order and payment statuses.
-- Finding and sharing invoices.
-- Checking orders waiting for fulfilment.
-
-The participants provided positive feedback about the application's navigation, layout and ease of use.
-
-### Compatibility Testing
-
-| Platform | Environment | Result |
-|---|---|---|
-| Android | Pixel Emulator, Android 15 (API 35) | Pass |
-| Desktop Web | Google Chrome | Pass |
-| Phone Layout | Chrome narrow window | Pass |
-| Tablet Layout | Chrome, 800 px window | Pass |
-
-### Defect Resolution
-
-An issue was identified during testing where updated product records appeared only after refreshing the page.
-
-The issue was fixed, and product records now update correctly.
-
-**Overall result:** All 40 functional test cases passed, with positive usability and compatibility testing results documented in the project report.
+| Area | Verified |
+|---|---|
+| 🔐 Security | Customers cannot write owner data; owners cannot see other shops; used, revoked or expired invitations refused |
+| 🏬 Marketplace | Listed vs hidden shops; first order joins the shop; one account in many shops |
+| 💳 Checkout | Multi-shop, all-or-nothing; prices, stock and fees from the database |
+| 🛒 Cart | Kept after sign-out and across devices; private to each user |
+| 🔔 Notifications | New order, status/payment, low stock, duplicates |
+| 👤 Customers | Live duplicate warnings; merge moves orders and app link |
+| 📈 Reports | Totals, breakdowns and CSV files match the orders |
+| 🙍 Account | Customer and owner deletion; other shops untouched |
+| 📱 Devices | Phone (360 px), tablet (900 px) and desktop layouts |
 
 ---
 
 ## ⚠️ Known Limitations
 
-The current version has the following limitations:
+1. **No online payment gateway yet**: payment method and status are recorded, but money is not collected in the app.
+2. Partial payments are a status only; amounts paid and balances are not stored.
+3. Requires an internet connection (no offline mode).
+4. One login per business (no staff accounts).
+5. Phone numbers are not SMS-verified, so duplicates are merged by the owner.
+6. Invoices are not designed for formal e-Invoice / tax rules.
+7. Notifications are in-app only (no phone push yet).
+8. Testing used small sample data and few participants.
 
-1. **Single-seller accounts:** Each account manages its own business data. Shared workspaces and staff roles are not available.
-2. **Internet connection:** The application requires an internet connection and does not support offline use.
-3. **Payment processing:** The system records payment information but does not integrate with a payment gateway.
-4. **Partial payments:** Partial payment status can be recorded, but exact amounts paid and outstanding balances are not stored.
-5. **Customer communication:** Invoices can be shared through other applications, but messages are not sent directly from OrderFlow.
-6. **Invoice regulations:** Generated invoices are business records and are not designed to satisfy specific tax invoice regulations.
-7. **Testing scope:** Testing involved a small number of participants and sample data. A longer trial with a real business would be needed to measure actual business improvements.
+## 🛣️ Future Improvements
 
-## 🔮 Future Improvements
-
-Possible improvements for future versions include:
-
-| Improvement | Expected Benefit |
-|---|---|
-| Record partial payment amounts | Calculate remaining balances accurately |
-| Customer order notifications | Improve customer communication |
-| Staff accounts and roles | Support multiple employees |
-| Low-stock notifications | Remind sellers when products need restocking |
-| Product photos and barcode scanning | Improve product management |
-| Export reports to PDF or CSV | Support business record keeping |
-| Offline mode | Allow access without an internet connection |
-| Improved database reporting | Support larger amounts of business data |
+```mermaid
+flowchart LR
+    P4["💳 Phase 4<br/>Online payments<br/>FPX · cards · e-wallets"] --> N1["📲 Push notifications"]
+    N1 --> N2["👥 Staff accounts<br/>and roles"]
+    N2 --> N3["📷 Barcode scanning"]
+    N3 --> N4["📴 Offline mode"]
+    N4 --> N5["🧾 e-Invoice + PDF reports"]
+```
 
 ---
 
 ## 🎓 Course Information
 
-| Item | Details |
+<div align="center">
+
+| | |
 |---|---|
-| University | Universiti Putra Malaysia |
-| Faculty | Faculty of Computer Science and Information Technology |
-| Course | SSW3401 – Mobile Application Development |
-| Project Topic | Topic 3 – E-Commerce and Retail |
-| Project Name | OrderFlow – SME Order Management |
-| Group | 01 |
-| Lecturer | Dr. Muhammad Daniel Hafiz bin Abdullah |
+| **Course** | SSW3401 Mobile Application Development |
+| **University** | Universiti Putra Malaysia (UPM) |
+| **Lecturer** | Dr. Muhammad Daniel Hafiz bin Abdullah |
+| **Group** | Group 01 |
 
----
+<br/>
 
-## 📂 Repository
+**OrderFlow**: built with 💙 using Flutter and Supabase by Group 01
 
-**GitHub:** [OrderFlow – SME Order Management](https://github.com/dawoodnadeem9914/OrderFlow)
+[⬆ Back to top](#orderflow)
 
----
-
-<p align="center">
-  <strong>OrderFlow</strong>
-  <br>
-  Making everyday business order management simpler, clearer and more organised.
-  <br><br>
-  Developed as a group project for SSW3401 – Mobile Application Development.
-</p>
+</div> 

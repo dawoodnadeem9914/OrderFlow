@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../services/account.dart';
 import '../services/db.dart';
 import '../services/images.dart';
 import '../utils.dart';
+import 'privacy_policy_screen.dart';
 
 /// Customer Portal: the customer's own details and profile picture.
 /// Changes are saved with secure RPCs that only update the customer
@@ -471,6 +473,34 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                     : const Icon(Icons.save_outlined),
                 label: Text(_saving ? 'Saving...' : 'Save changes'),
               ),
+            ),
+            const Divider(height: 40),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const PrivacyPolicyScreen(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.privacy_tip_outlined, size: 18),
+                  label: const Text('Privacy policy'),
+                ),
+                TextButton.icon(
+                  onPressed: _saving
+                      ? null
+                      : () => confirmDeleteAccount(context, isOwner: false),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFD64545),
+                  ),
+                  icon: const Icon(Icons.delete_forever_outlined, size: 18),
+                  label: const Text('Delete my account'),
+                ),
+              ],
             ),
           ],
         ),

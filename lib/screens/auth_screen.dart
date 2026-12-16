@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/db.dart';
 import '../utils.dart';
+import 'privacy_policy_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -142,7 +143,7 @@ class _AuthScreenState extends State<AuthScreen> {
     } on AuthException catch (e) {
       if (mounted) toast(context, e.message);
     } catch (e) {
-      if (mounted) toast(context, 'Something went wrong: $e');
+      if (mounted) toast(context, Db.errorMessage(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -587,6 +588,21 @@ class _AuthScreenState extends State<AuthScreen> {
                 fontSize: 9,
                 letterSpacing: 1.1,
                 fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Center(
+              child: TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const PrivacyPolicyScreen(),
+                  ),
+                ),
+                child: const Text(
+                  'Privacy policy',
+                  style: TextStyle(fontSize: 12),
+                ),
               ),
             ),
           ],

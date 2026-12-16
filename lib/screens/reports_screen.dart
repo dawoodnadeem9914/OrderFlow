@@ -2,14 +2,24 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../services/db.dart';
+import '../services/export.dart';
 import '../utils.dart';
 
-const _reportNavy = Color(0xFF172B4D);
-const _reportTeal = Color(0xFF0F9D8A);
-const _reportBackground = Color(0xFFF4F6FA);
+const _reportNavy = Color(0xFF14243A);
+const _reportTeal = Color(0xFF0F8B83);
+const _reportBackground = Color(0xFFF3F6FA);
 const _reportMuted = Color(0xFF8993A4);
 
-enum _ReportPeriod { sevenDays, thirtyDays, twelveMonths, allTime }
+enum _ReportPeriod {
+  today,
+  sevenDays,
+  thirtyDays,
+  thisMonth,
+  lastMonth,
+  twelveMonths,
+  allTime,
+  custom,
+}
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -22,10 +32,71 @@ class _ReportsScreenState extends State<ReportsScreen> {
   late Future<(List<Order>, List<Product>)> _future;
   _ReportPeriod _period = _ReportPeriod.thirtyDays;
 
+  /// Dates chosen with "Custom dates" (both days included).
+  DateTimeRange? _customRange;
+
+  /// Extra numbers calculated by the database (sales_report).
+  late Future<Map<String, dynamic>> _detailFuture;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _detailFuture = _loadDetail();
+  }
+
+  Future<Map<String, dynamic>> _loadDetail() {
+    final now = DateTime.now();
+    return Db.salesReport(from: _startDate(now), to: _endDate(now));
+  }
+
+  /// Changes the period; "Custom dates" opens a date range picker.
+  Future<void> _selectPeriod(_ReportPeriod value) async {
+    if (value == _ReportPeriod.custom) {
+      final now = DateTime.now();
+      final picked = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(now.year, now.month, now.day),
+        initialDateRange: _customRange ??
+            DateTimeRange(
+              start: DateTime(now.year, now.month, 1),
+              end: DateTime(now.year, now.month, now.day),
+            ),
+        helpText: 'Choose report dates',
+      );
+      if (picked == null || !mounted) return;
+      _customRange = picked;
+    }
+
+    setState(() {
+      _period = value;
+      _detailFuture = _loadDetail();
+    });
+  }
+
+  /// Download a CSV of this period (orders or product sales).
+  Future<void> _export(String what) async {
+    try {
+      final (allOrders, _) = await _future;
+      final now = DateTime.now();
+      final start = _startDate(now);
+      final end = _endDate(now);
+      final orders = allOrders
+          .where(
+              (o) => !o.createdAt.isBefore(start) && o.createdAt.isBefore(end))
+          .toList();
+      final stamp = '${now.year}${now.month.toString().padLeft(2, '0')}'
+          '${now.day.toString().padLeft(2, '0')}';
+
+      if (what == 'orders') {
+        await CsvExport.orders('orderflow_orders_$stamp', orders);
+      } else {
+        await CsvExport.productSales('orderflow_product_sales_$stamp', orders);
+      }
+    } catch (e) {
+      if (mounted) toast(context, Db.errorMessage(e));
+    }
   }
 
   Future<(List<Order>, List<Product>)> _load() async {
@@ -36,12 +107,26 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   Future<void> _refresh() async {
     final next = _load();
-    setState(() => _future = next);
+    setState(() {
+      _future = next;
+      _detailFuture = _loadDetail();
+    });
     await next;
   }
 
   DateTime _startDate(DateTime now) {
     switch (_period) {
+      case _ReportPeriod.today:
+        return DateTime(now.year, now.month, now.day);
+      case _ReportPeriod.thisMonth:
+        return DateTime(now.year, now.month, 1);
+      case _ReportPeriod.lastMonth:
+        return DateTime(now.year, now.month - 1, 1);
+      case _ReportPeriod.custom:
+        final range = _customRange;
+        return range == null
+            ? DateTime(now.year, now.month, 1)
+            : DateTime(range.start.year, range.start.month, range.start.day);
       case _ReportPeriod.sevenDays:
         return DateTime(now.year, now.month, now.day)
             .subtract(const Duration(days: 6));
@@ -55,7 +140,35 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
+  /// End of the period (not included): tomorrow 00:00 for most periods.
+  DateTime _endDate(DateTime now) {
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    switch (_period) {
+      case _ReportPeriod.lastMonth:
+        return DateTime(now.year, now.month, 1);
+      case _ReportPeriod.custom:
+        final range = _customRange;
+        return range == null
+            ? tomorrow
+            : DateTime(range.end.year, range.end.month, range.end.day + 1);
+      default:
+        return tomorrow;
+    }
+  }
+
+  String _shortDate(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+  String get _customLabel {
+    final range = _customRange;
+    if (range == null) return 'Custom dates…';
+    return '${_shortDate(range.start)} – ${_shortDate(range.end)}';
+  }
+
   String get _periodLabel => switch (_period) {
+        _ReportPeriod.today => 'Today',
+        _ReportPeriod.thisMonth => 'This month',
+        _ReportPeriod.lastMonth => 'Last month',
+        _ReportPeriod.custom => _customLabel,
         _ReportPeriod.sevenDays => 'Last 7 days',
         _ReportPeriod.thirtyDays => 'Last 30 days',
         _ReportPeriod.twelveMonths => 'Last 12 months',
@@ -83,6 +196,29 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
         ),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Download CSV (Excel)',
+            icon: const Icon(Icons.download_rounded, color: _reportNavy),
+            onSelected: _export,
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'orders',
+                child: ListTile(
+                  leading: Icon(Icons.receipt_long_outlined),
+                  title: Text('Orders in this period'),
+                  subtitle: Text('CSV · opens in Excel / Sheets'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'products',
+                child: ListTile(
+                  leading: Icon(Icons.inventory_2_outlined),
+                  title: Text('Product sales in this period'),
+                  subtitle: Text('CSV · opens in Excel / Sheets'),
+                ),
+              ),
+            ],
+          ),
           IconButton(
             tooltip: 'Refresh reports',
             onPressed: _refresh,
@@ -107,7 +243,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               return _ReportMessage(
                 icon: Icons.cloud_off_outlined,
                 title: 'Unable to load reports',
-                message: snapshot.error.toString(),
+                message: Db.errorMessage(snapshot.error!),
                 onRetry: _refresh,
               );
             }
@@ -116,12 +252,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 snapshot.data ?? (const <Order>[], const <Product>[]);
             final now = DateTime.now();
             final start = _startDate(now);
+            final end = _endDate(now);
             // Keep every order for the status breakdown, but exclude cancelled
             // orders from sales, revenue, and product performance calculations.
             final periodOrders = allOrders
                 .where((order) =>
                     !order.createdAt.isBefore(start) &&
-                    !order.createdAt.isAfter(now))
+                    order.createdAt.isBefore(end))
                 .toList();
             final orders = periodOrders
                 .where((order) => order.status.toLowerCase() != 'cancelled')
@@ -149,6 +286,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   periodOrders.where((o) => o.status == 'pending').length,
               'Processing':
                   periodOrders.where((o) => o.status == 'processing').length,
+              'Ready': periodOrders.where((o) => o.status == 'ready').length,
               'Shipped':
                   periodOrders.where((o) => o.status == 'shipped').length,
               'Completed':
@@ -184,8 +322,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         subtitle:
                             'Understand sales, orders and inventory in one place.',
                         period: _period,
-                        onPeriodChanged: (value) =>
-                            setState(() => _period = value),
+                        customLabel: _customLabel,
+                        onPeriodChanged: _selectPeriod,
                       ),
                       const SizedBox(height: 18),
                       _ResponsiveReportGrid(
@@ -231,7 +369,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         title: 'Sales trend',
                         subtitle: _period == _ReportPeriod.allTime
                             ? 'Monthly order value · last 12 months shown'
-                            : 'Order value grouped by ${_period == _ReportPeriod.twelveMonths ? 'month' : 'day'}',
+                            : 'Order value grouped by '
+                                '${_chartIsMonthly(now) ? 'month' : 'day'}',
                         trailing: _PeriodPill(label: _periodLabel),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -276,6 +415,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               colors: const [
                                 Color(0xFFE39A35),
                                 Color(0xFF5865D8),
+                                Color(0xFF14A08F),
                                 Color(0xFF2597C5),
                                 _reportTeal,
                                 Color(0xFFD75E70),
@@ -295,6 +435,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 18),
+                      _DetailSection(
+                        future: _detailFuture,
+                        wide: wide,
+                        medium: medium,
                       ),
                       const SizedBox(height: 18),
                       _ResponsiveReportGrid(
@@ -391,9 +537,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                   icon: Icons.warehouse_outlined,
                                 ),
                                 _InventoryLine(
-                                  label: 'Low stock (1–5)',
+                                  label: 'Low stock (at warning level)',
                                   value:
-                                      '${products.where((p) => p.stock > 0 && p.stock <= 5).length}',
+                                      '${products.where((p) => p.isLowStock).length}',
                                   icon: Icons.warning_amber_rounded,
                                 ),
                                 _InventoryLine(
@@ -460,53 +606,63 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
+  /// Long periods are shown per month, short ones per day.
+  bool _chartIsMonthly(DateTime now) =>
+      _period == _ReportPeriod.twelveMonths ||
+      _period == _ReportPeriod.allTime ||
+      _endDate(now).difference(_startDate(now)).inDays > 62;
+
   _ChartData _buildChartValues(List<Order> orders, DateTime now) {
-    final monthly = _period == _ReportPeriod.twelveMonths ||
-        _period == _ReportPeriod.allTime;
-    final count = switch (_period) {
-      _ReportPeriod.sevenDays => 7,
-      _ReportPeriod.thirtyDays => 10,
-      _ReportPeriod.twelveMonths => 12,
-      _ReportPeriod.allTime => 12,
-    };
     final values = <double>[];
     final labels = <String>[];
+    final periodStart = _startDate(now);
+    final periodEnd = _endDate(now);
 
-    for (var index = 0; index < count; index++) {
-      late DateTime start;
-      late DateTime end;
-      late String label;
+    double sumBetween(DateTime start, DateTime end) => orders
+        .where((order) =>
+            !order.createdAt.isBefore(start) && order.createdAt.isBefore(end))
+        .fold<double>(0, (sum, order) => sum + order.total);
 
-      if (monthly) {
-        final month = DateTime(now.year, now.month - (count - 1 - index), 1);
-        start = month;
-        end = DateTime(month.year, month.month + 1, 1);
-        label = _monthShort(month.month);
-      } else if (_period == _ReportPeriod.sevenDays) {
-        start = DateTime(now.year, now.month, now.day)
-            .subtract(Duration(days: count - 1 - index));
-        end = start.add(const Duration(days: 1));
-        label = '${start.day}/${start.month}';
-      } else {
-        final rangeStart = DateTime(now.year, now.month, now.day)
-            .subtract(const Duration(days: 29));
-        final bucketStart = rangeStart.add(Duration(days: index * 3));
-        start = bucketStart;
-        end = index == count - 1
-            ? DateTime(now.year, now.month, now.day)
-                .add(const Duration(days: 1))
-            : bucketStart.add(const Duration(days: 3));
-        label = '${start.day}/${start.month}';
+    if (_chartIsMonthly(now)) {
+      // Up to 12 months, ending with the month of the period end
+      final lastDay = periodEnd.subtract(const Duration(days: 1));
+      final lastMonth = DateTime(lastDay.year, lastDay.month, 1);
+      var count = 12;
+      if (_period != _ReportPeriod.allTime &&
+          _period != _ReportPeriod.twelveMonths) {
+        count = (lastMonth.year - periodStart.year) * 12 +
+            lastMonth.month -
+            periodStart.month +
+            1;
+        count = count.clamp(1, 12);
       }
 
-      final total = orders
-          .where((order) =>
-              !order.createdAt.isBefore(start) && order.createdAt.isBefore(end))
-          .fold<double>(0, (sum, order) => sum + order.total);
-      values.add(total);
-      labels.add(label);
+      for (var index = 0; index < count; index++) {
+        final month =
+            DateTime(lastMonth.year, lastMonth.month - (count - 1 - index), 1);
+        final next = DateTime(month.year, month.month + 1, 1);
+        values.add(sumBetween(month, next));
+        labels.add(_monthShort(month.month));
+      }
+      return _ChartData(values, labels);
     }
 
+    // Per day, at most 10 bars (several days per bar for long periods)
+    final days = periodEnd.difference(periodStart).inDays.clamp(1, 62);
+    final perBar = (days / 10).ceil().clamp(1, 7);
+    final bars = (days / perBar).ceil();
+
+    for (var index = 0; index < bars; index++) {
+      final start = DateTime(
+        periodStart.year,
+        periodStart.month,
+        periodStart.day + index * perBar,
+      );
+      var end = DateTime(start.year, start.month, start.day + perBar);
+      if (end.isAfter(periodEnd)) end = periodEnd;
+      values.add(sumBetween(start, end));
+      labels.add('${start.day}/${start.month}');
+    }
     return _ChartData(values, labels);
   }
 
@@ -551,11 +707,13 @@ class _ChartData {
 class _ReportIntro extends StatelessWidget {
   final String subtitle;
   final _ReportPeriod period;
+  final String customLabel;
   final ValueChanged<_ReportPeriod> onPeriodChanged;
 
   const _ReportIntro({
     required this.subtitle,
     required this.period,
+    required this.customLabel,
     required this.onPeriodChanged,
   });
 
@@ -597,22 +755,38 @@ class _ReportIntro extends StatelessWidget {
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
-              items: const [
-                DropdownMenuItem(
+              items: [
+                const DropdownMenuItem(
+                  value: _ReportPeriod.today,
+                  child: Text('Today'),
+                ),
+                const DropdownMenuItem(
                   value: _ReportPeriod.sevenDays,
                   child: Text('Last 7 days'),
                 ),
-                DropdownMenuItem(
+                const DropdownMenuItem(
                   value: _ReportPeriod.thirtyDays,
                   child: Text('Last 30 days'),
                 ),
-                DropdownMenuItem(
+                const DropdownMenuItem(
+                  value: _ReportPeriod.thisMonth,
+                  child: Text('This month'),
+                ),
+                const DropdownMenuItem(
+                  value: _ReportPeriod.lastMonth,
+                  child: Text('Last month'),
+                ),
+                const DropdownMenuItem(
                   value: _ReportPeriod.twelveMonths,
                   child: Text('Last 12 months'),
                 ),
-                DropdownMenuItem(
+                const DropdownMenuItem(
                   value: _ReportPeriod.allTime,
                   child: Text('All time'),
+                ),
+                DropdownMenuItem(
+                  value: _ReportPeriod.custom,
+                  child: Text(customLabel),
                 ),
               ],
               onChanged: (value) {
@@ -1118,5 +1292,190 @@ class _ReportBarPainter extends CustomPainter {
       if (oldDelegate.values[i] != values[i]) return true;
     }
     return false;
+  }
+}
+
+/// Numbers from the database report (sales_report) for the period:
+/// payment methods, pickup vs delivery, where orders came from,
+/// top customers and a few extra totals.
+class _DetailSection extends StatelessWidget {
+  final Future<Map<String, dynamic>> future;
+  final bool wide;
+  final bool medium;
+
+  const _DetailSection({
+    required this.future,
+    required this.wide,
+    required this.medium,
+  });
+
+  /// [{label, orders, sales}] -> {"Cash · RM 95.00": 5}
+  static Map<String, int> _breakdown(Object? list) {
+    final result = <String, int>{};
+    for (final row in (list as List? ?? const [])) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final label = (map['label'] ?? '-').toString();
+      final sales = (map['sales'] as num?)?.toDouble() ?? 0;
+      result['$label · ${money.format(sales)}'] =
+          (map['orders'] as num?)?.toInt() ?? 0;
+    }
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, dynamic>>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(
+              child: CircularProgressIndicator(color: _reportTeal),
+            ),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return _ReportPanel(
+            title: 'More details',
+            subtitle: 'Payment methods, delivery and top customers',
+            child: _ReportEmpty(message: Db.errorMessage(snapshot.error!)),
+          );
+        }
+
+        final data = snapshot.data ?? const <String, dynamic>{};
+        final summary =
+            Map<String, dynamic>.from((data['summary'] as Map?) ?? const {});
+        final customers = (data['top_customers'] as List? ?? const [])
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList();
+
+        num n(String key) => (summary[key] as num?) ?? 0;
+        const colors = [
+          _reportTeal,
+          Color(0xFF5865D8),
+          Color(0xFFE39A35),
+          Color(0xFFD75E70),
+          Color(0xFF2597C5),
+        ];
+
+        Widget breakdownPanel(String title, String subtitle, String key) {
+          final values = _breakdown(data[key]);
+          return _ReportPanel(
+            title: title,
+            subtitle: subtitle,
+            child: values.isEmpty
+                ? const _ReportEmpty(message: 'No orders in this period.')
+                : _BreakdownList(values: values, colors: colors),
+          );
+        }
+
+        return Column(
+          children: [
+            _ResponsiveReportGrid(
+              columns: wide ? 3 : (medium ? 2 : 1),
+              children: [
+                breakdownPanel(
+                  'Payment methods',
+                  'Orders and value per payment method',
+                  'by_payment_method',
+                ),
+                breakdownPanel(
+                  'Pickup vs delivery',
+                  'How customers received their orders',
+                  'by_fulfillment',
+                ),
+                breakdownPanel(
+                  'Where orders came from',
+                  'Customer app or added by you',
+                  'by_source',
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            _ResponsiveReportGrid(
+              columns: wide ? 2 : 1,
+              children: [
+                _ReportPanel(
+                  title: 'Top customers',
+                  subtitle: 'Highest order value in this period',
+                  child: customers.isEmpty
+                      ? const _ReportEmpty(
+                          message:
+                              'Customers will appear here when they order.',
+                        )
+                      : Column(
+                          children: [
+                            for (var i = 0; i < customers.length && i < 6; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Row(
+                                  children: [
+                                    _RankBadge(rank: i + 1),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        (customers[i]['name'] ?? '').toString(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: _reportNavy,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${customers[i]['orders']} '
+                                      '${customers[i]['orders'] == 1 ? 'order' : 'orders'} · '
+                                      '${money.format((customers[i]['sales'] as num?) ?? 0)}',
+                                      style: const TextStyle(
+                                        color: _reportMuted,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+                _ReportPanel(
+                  title: 'More numbers',
+                  subtitle: 'Extra totals for this period',
+                  child: Column(
+                    children: [
+                      _InventoryLine(
+                        label: 'Items sold',
+                        value: '${n('items')}',
+                        icon: Icons.shopping_basket_outlined,
+                      ),
+                      _InventoryLine(
+                        label: 'Paid value',
+                        value: money.format(n('paid')),
+                        icon: Icons.check_circle_outline_rounded,
+                      ),
+                      _InventoryLine(
+                        label: 'Delivery fees collected',
+                        value: money.format(n('delivery_fees')),
+                        icon: Icons.local_shipping_outlined,
+                      ),
+                      _InventoryLine(
+                        label: 'Cancelled orders (not counted)',
+                        value: '${n('cancelled_orders')} · '
+                            '${money.format(n('cancelled_value'))}',
+                        icon: Icons.cancel_outlined,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
   }
 }
