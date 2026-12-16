@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../services/db.dart';
+import '../services/export.dart';
 import '../utils.dart';
 import 'order_detail_screen.dart';
 import 'order_form_screen.dart';
@@ -48,6 +49,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
     setState(() {
       _future = Db.orders(customerId: widget.customerId);
     });
+  }
+
+  /// Downloads the orders shown now (same search and status filter).
+  Future<void> _exportCsv() async {
+    try {
+      final orders = _filterOrders(await _future);
+      if (orders.isEmpty) {
+        if (mounted) toast(context, 'There are no orders to export.');
+        return;
+      }
+      final now = DateTime.now();
+      final stamp = '${now.year}${now.month.toString().padLeft(2, '0')}'
+          '${now.day.toString().padLeft(2, '0')}';
+      await CsvExport.orders('orderflow_orders_$stamp', orders);
+    } catch (e) {
+      if (mounted) toast(context, Db.errorMessage(e));
+    }
   }
 
   Future<void> _open(Widget page) async {
@@ -133,6 +151,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Download CSV (Excel) of these orders',
+            onPressed: _exportCsv,
+            icon: const Icon(
+              Icons.download_rounded,
+              color: _navy,
+            ),
+          ),
+          IconButton(
             tooltip: 'Refresh orders',
             onPressed: _reload,
             icon: const Icon(
@@ -167,7 +193,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
           if (snapshot.hasError) {
             return _ErrorState(
               onRetry: _reload,
-              message: snapshot.error.toString(),
+              message: Db.errorMessage(snapshot.error!),
             );
           }
 

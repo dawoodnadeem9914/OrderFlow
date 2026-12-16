@@ -154,7 +154,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       final matchesFilter = switch (_filter) {
         _ProductFilter.all => true,
         _ProductFilter.inStock => product.stock > 5,
-        _ProductFilter.lowStock => product.stock > 0 && product.stock <= 5,
+        _ProductFilter.lowStock => product.isLowStock,
         _ProductFilter.outOfStock => product.stock == 0,
       };
       return matchesSearch && matchesFilter;
@@ -207,7 +207,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             return _ProductMessage(
               icon: Icons.cloud_off_outlined,
               title: 'Unable to load products',
-              message: snapshot.error.toString(),
+              message: Db.errorMessage(snapshot.error!),
               actionLabel: 'Try again',
               onAction: _reload,
             );
@@ -215,8 +215,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
           final products = snapshot.data ?? const <Product>[];
           final visibleProducts = _filteredProducts(products);
-          final lowStockCount =
-              products.where((p) => p.stock > 0 && p.stock <= 5).length;
+          final lowStockCount = products.where((p) => p.isLowStock).length;
           final outOfStockCount = products.where((p) => p.stock == 0).length;
           final totalUnits =
               products.fold<int>(0, (sum, product) => sum + product.stock);
@@ -628,7 +627,7 @@ class _ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isOut = product.stock == 0;
-    final isLow = product.stock > 0 && product.stock <= 5;
+    final isLow = product.isLowStock;
     final statusColor = isOut
         ? const Color(0xFFD75E70)
         : isLow
@@ -901,6 +900,9 @@ class _ProductFormState extends State<_ProductForm> {
   late final TextEditingController _stockController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _categoryController;
+
+  /// "Warn me at": low-stock alert level for this product.
+  late final TextEditingController _warnController;
   bool _saving = false;
 
   // Photo: a newly picked image, or a request to remove the current one.
@@ -928,6 +930,9 @@ class _ProductFormState extends State<_ProductForm> {
     _categoryController = TextEditingController(
       text: widget.product?.category ?? '',
     );
+    _warnController = TextEditingController(
+      text: (widget.product?.lowStockLevel ?? 5).toString(),
+    );
   }
 
   @override
@@ -937,6 +942,7 @@ class _ProductFormState extends State<_ProductForm> {
     _stockController.dispose();
     _descriptionController.dispose();
     _categoryController.dispose();
+    _warnController.dispose();
     super.dispose();
   }
 
@@ -999,6 +1005,7 @@ class _ProductFormState extends State<_ProductForm> {
         description: description.isEmpty ? null : description,
         category: category.isEmpty ? null : category,
         imagePath: uploadedPath ?? _currentImagePath,
+        lowStockLevel: int.parse(_warnController.text.trim()),
       );
 
       // 3. Delete the old photo if it was replaced or removed.
@@ -1182,6 +1189,36 @@ class _ProductFormState extends State<_ProductForm> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 17),
+                const _FormLabel('Warn me when stock is at'),
+                const SizedBox(height: 7),
+                TextFormField(
+                  controller: _warnController,
+                  enabled: !_saving,
+                  keyboardType: TextInputType.number,
+                  decoration: _formDecoration(
+                    hint: '5',
+                    icon: Icons.notifications_active_outlined,
+                    suffix: 'units or less',
+                  ),
+                  validator: (value) {
+                    final level = int.tryParse((value ?? '').trim());
+                    if (level == null || level < 0 || level > 1000000) {
+                      return 'Enter a whole number (0 = only when sold out)';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 9),
+                const Text(
+                  'You get a notification when stock drops to this number. '
+                  'Use 0 to be told only when it is sold out.',
+                  style: TextStyle(
+                    color: _productMuted,
+                    fontSize: 10,
+                    height: 1.4,
+                  ),
+                ),
                 const SizedBox(height: 23),
                 SizedBox(
                   width: double.infinity,
@@ -1556,7 +1593,7 @@ class _StockHistorySheet extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'Could not load history: ${snapshot.error}',
+                    'Could not load history: ${Db.errorMessage(snapshot.error!)}',
                     textAlign: TextAlign.center,
                   ),
                 ),

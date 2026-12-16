@@ -34,6 +34,12 @@ class Product {
   /// The shop (owner user id) that sells this product.
   final String? sellerId;
 
+  /// Owner is warned when stock drops to this number (default 5).
+  final int lowStockLevel;
+
+  /// Stock is at or below the owner's warning level (but not sold out).
+  bool get isLowStock => stock > 0 && stock <= lowStockLevel;
+
   Product({
     required this.id,
     required this.name,
@@ -43,6 +49,7 @@ class Product {
     this.category,
     this.imagePath,
     this.sellerId,
+    this.lowStockLevel = 5,
   });
 
   factory Product.fromMap(Map<String, dynamic> m) => Product(
@@ -54,6 +61,7 @@ class Product {
         category: m['category'] as String?,
         imagePath: m['image_path'] as String?,
         sellerId: m['user_id']?.toString(),
+        lowStockLevel: (m['low_stock_level'] as num?)?.toInt() ?? 5,
       );
 }
 

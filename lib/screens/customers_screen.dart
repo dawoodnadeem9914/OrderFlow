@@ -285,7 +285,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
             return _CustomerMessage(
               icon: Icons.cloud_off_outlined,
               title: 'Unable to load customers',
-              message: snapshot.error.toString(),
+              message: Db.errorMessage(snapshot.error!),
               actionLabel: 'Try again',
               onAction: _reload,
             );
@@ -540,7 +540,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
             return _CustomerMessage(
               icon: Icons.cloud_off_outlined,
               title: 'Unable to load customer activity',
-              message: snapshot.error.toString(),
+              message: Db.errorMessage(snapshot.error!),
               actionLabel: 'Try again',
               onAction: _reload,
             );

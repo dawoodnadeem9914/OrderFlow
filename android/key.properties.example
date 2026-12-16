@@ -1,0 +1,8 @@
+# Copy this file to "key.properties" (same folder) and fill in your values.
+# NEVER commit key.properties or the .jks file (they are in .gitignore).
+# If you lose the key or passwords you cannot update the app on Google Play.
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=upload
+# Full path to the key you created with keytool (use / not \ on Windows)
+storeFile=C:/Users/Dawood/orderflow-upload-key.jks
