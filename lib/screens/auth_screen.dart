@@ -513,9 +513,13 @@ class _AuthScreenState extends State<AuthScreen> {
                 child: TextButton(
                   onPressed: _loading
                       ? null
-                      : () => ForgotPasswordDialog.show(
+                      : () => Navigator.push(
                             context,
-                            email: _email.text,
+                            MaterialPageRoute(
+                              builder: (_) => ForgotPasswordScreen(
+                                initialEmail: _email.text,
+                              ),
+                            ),
                           ),
                   child: const Text(
                     'Forgot password?',

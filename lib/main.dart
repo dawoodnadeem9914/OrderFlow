@@ -235,8 +235,8 @@ class _AuthGate extends StatefulWidget {
 class _AuthGateState extends State<_AuthGate> {
   late final StreamSubscription<AuthState> _authSub;
 
-  /// True after a reset code or reset link was accepted, until the user
-  /// saves a new password or signs out.
+  /// True after the link in a reset email was opened, until the user
+  /// saves a new password (and is signed out) or cancels.
   bool _resettingPassword = false;
 
   @override
@@ -269,9 +269,9 @@ class _AuthGateState extends State<_AuthGate> {
     }
 
     if (_resettingPassword) {
-      return SetNewPasswordScreen(
-        onDone: () => setState(() => _resettingPassword = false),
-      );
+      // Opened from the link in a reset email. Saving the new password
+      // signs the user out, which shows the sign-in page again.
+      return const SetNewPasswordScreen();
     }
 
     return _RoleRouter(
