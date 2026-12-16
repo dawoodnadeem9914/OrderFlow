@@ -1,0 +1,8 @@
+[build]
+  publish = "build/web"
+  command = """
+    if [ -d flutter ]; then (cd flutter && git pull); else git clone https://github.com/flutter/flutter.git -b stable --depth 1; fi
+    flutter/bin/flutter config --enable-web
+    flutter/bin/flutter pub get
+    flutter/bin/flutter build web --release
+  """
