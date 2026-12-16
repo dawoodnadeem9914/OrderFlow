@@ -19,7 +19,7 @@
 ![Migrations](https://img.shields.io/badge/DB%20migrations-16-14243A)
 ![Course](https://img.shields.io/badge/UPM-SSW3401-8A1538)
 
-[**🌐 Live Web App**](https://orderflow-sme.netlify.app) · [**📱 Download APK**](https://drive.google.com/file/d/1W5ds4QnowusIOIG_Ta2_sDOBDIcVqwAQ/view?usp=sharing) · [**📖 Setup Guide**](#-installation-and-configuration) · [**🗄️ Database**](#-database-design)
+[**🌐 Live Web App**](https://orderflow-my.netlify.app) · [**📱 Download APK**](https://drive.google.com/file/d/1W5ds4QnowusIOIG_Ta2_sDOBDIcVqwAQ/view?usp=sharing) · [**📖 Setup Guide**](#-installation-and-configuration) · [**🗄️ Database**](#-database-design)
 
 </div>
 
